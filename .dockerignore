@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+*.jpeg
+*.jpg
+*.png
+HOW-IT-WORKS-BN.md
+README*.md
+requirements.txt
+requirements-demo.txt

@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>বডি মেজারমেন্ট ডেমো (Browser AI)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f3ee;
+    --card: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b6f76;
+    --line: #e4ded4;
+    --accent: #1d5c4d;
+    --accent-soft: #e5efeb;
+    --good: #1f7a4d;   --good-bg: #e3f3ea;
+    --warn: #9a6400;   --warn-bg: #fbf0d9;
+    --bad:  #b3261e;   --bad-bg:  #fbe4e2;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+    font-size: 16px; line-height: 1.55;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 60px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  h1 { font-size: 28px; margin: 0; letter-spacing: -0.2px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .status { font-size: 14px; padding: 6px 12px; border-radius: 999px; background: #eee; color: var(--muted); white-space: nowrap; }
+  .status.ok { background: var(--good-bg); color: var(--good); }
+  .status.off { background: var(--bad-bg); color: var(--bad); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .card + .card { margin-top: 20px; }
+  h2 { font-size: 19px; margin: 0 0 14px; }
+
+  .uploads { display: grid; grid-template-columns: 1fr 1fr 0.8fr; gap: 16px; }
+  @media (max-width: 760px) { .uploads { grid-template-columns: 1fr; } }
+
+  .drop {
+    position: relative; border: 2px dashed var(--line); border-radius: 12px;
+    aspect-ratio: 3 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 12px; cursor: pointer; background: #faf8f4; overflow: hidden;
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }
+  .drop .label { font-weight: 600; }
+  .drop .hint { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .drop .tag { position: absolute; top: 8px; left: 8px; z-index: 2; font-size: 12px; background: rgba(0,0,0,.65); color: #fff; padding: 2px 8px; border-radius: 6px; display: none; }
+  .drop.has-img .tag { display: block; }
+  .drop .clear { position: absolute; top: 6px; right: 6px; z-index: 3; border: 0; background: rgba(0,0,0,.65); color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; display: none; font-size: 16px; line-height: 1; }
+  .drop.has-img .clear { display: block; }
+
+  .side-col { display: flex; flex-direction: column; gap: 14px; }
+  label.field { display: block; font-weight: 600; font-size: 15px; }
+  .inline { display: flex; gap: 8px; margin-top: 6px; }
+  input[type=number] {
+    width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  }
+  input[type=number]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+  select { font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .tips { font-size: 13.5px; color: var(--muted); margin: 0; padding-left: 18px; }
+  .tips li { margin-bottom: 3px; }
+
+  button.primary {
+    font: inherit; font-weight: 600; font-size: 17px; border: 0; border-radius: 10px; padding: 12px 18px;
+    background: var(--accent); color: #fff; cursor: pointer; width: 100%;
+  }
+  button.primary:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  .msg { margin-top: 16px; padding: 12px 14px; border-radius: 10px; display: none; }
+  .msg.show { display: block; }
+  .msg.error { background: var(--bad-bg); color: var(--bad); }
+  .msg.info { background: var(--accent-soft); color: var(--accent); }
+  .warnings { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; display: none; }
+  .warnings.show { display: block; }
+  .warnings ul { margin: 4px 0 0; padding-left: 18px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+  .badge.high { background: var(--good-bg); color: var(--good); }
+  .badge.medium { background: var(--warn-bg); color: var(--warn); }
+  .badge.low { background: var(--bad-bg); color: var(--bad); }
+  .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0 18px; }
+  .preview-box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #111; text-align: center; }
+  .preview-box img { width: 100%; max-height: 380px; object-fit: contain; display: block; }
+  .preview-box .cap { background: #faf8f4; color: var(--muted); font-size: 13px; padding: 6px 10px; border-top: 1px solid var(--line); }
+  .fit-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 12px; background: #faf8f4; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+  .fit-bar label { font-weight: 600; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #results { display: none; }
+  #results.show { display: block; }
+  .res-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .res-head h2 { margin: 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat .k { font-size: 13px; color: var(--muted); }
+  .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 14px; font-weight: 500; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #faf8f4; }
+  td.num, th.num { text-align: right; }
+  tr.group td { background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; padding: 7px 10px; }
+  .name { font-weight: 600; }
+  .type { font-size: 12px; color: var(--muted); display: block; font-weight: 400; }
+  td input[type=number] { width: 96px; padding: 6px 8px; text-align: right; }
+  .diff { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 6px; font-weight: 600; font-size: 14px; }
+  .diff.good { background: var(--good-bg); color: var(--good); }
+  .diff.warn { background: var(--warn-bg); color: var(--warn); }
+  .diff.bad  { background: var(--bad-bg);  color: var(--bad); }
+  .diff.none { color: var(--muted); }
+  .table-scroll { overflow-x: auto; }
+
+  details { margin-top: 16px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .note { font-size: 13.5px; color: var(--muted); margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+
+  @media print {
+    body { background: #fff; }
+    .no-print, #inputCard { display: none !important; }
+    .card { border: 0; padding: 0; }
+    td input[type=number] { border: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>বডি মেজারমেন্ট <span>ডেমো</span></h1>
+      <p class="sub">সামনের ও পাশের ছবি থেকে সরাসরি ব্রাউজারে AI দিয়ে শরীরের মাপ</p>
+    </div>
+    <div id="serverStatus" class="status">AI মডেল লোড হচ্ছে…</div>
+  </header>
+
+  <div class="card" id="inputCard">
+    <h2>১. ছবি ও উচ্চতা দিন</h2>
+    <div class="uploads">
+      <div class="drop" id="dropFront">
+        <span class="tag">সামনে</span>
+        <button class="clear" type="button" title="সরান">×</button>
+        <input type="file" accept="image/*" id="frontInput">
+        <div class="label">সামনের ছবি *</div>
+        <div class="hint">ক্লিক করুন বা ছবি টেনে আনুন</div>
+      </div>
+      <div class="drop" id="dropSide">
+        <span class="tag">পাশ</span>
+        <button class="clear" type="button" title="সরান">×</button>
+        <input type="file" accept="image/*" id="sideInput">
+        <div class="label">পাশের ছবি</div>
+        <div class="hint">ঐচ্ছিক</div>
+      </div>
+      <div class="side-col">
+        <label class="field">উচ্চতা *
+          <div class="inline">
+            <input type="number" id="heightInput" min="80" max="230" step="0.1" placeholder="যেমন 170">
+            <select id="heightUnit">
+              <option value="cm">সেমি</option>
+              <option value="in">ইঞ্চি</option>
+            </select>
+          </div>
+        </label>
+        <label class="field">ছবির কাপড়ের ধরন
+          <select id="clothingType" style="width:100%; margin-top:6px;">
+            <option value="fitted">টাইট / ফিটেড (টি-শার্ট, সবচেয়ে নিখুঁত)</option>
+            <option value="regular">সাধারণ কাপড় (শার্ট / প্যান্ট)</option>
+            <option value="thick">মোটা / ঢিলেঢালা (সোয়েটার / হুডি)</option>
+          </select>
+        </label>
+        <ul class="tips">
+          <li>মাথা থেকে পা পর্যন্ত পুরো শরীর ফ্রেমে থাকবে</li>
+          <li>টাইট কাপড়, সাদামাটা ব্যাকগ্রাউন্ড</li>
+          <li>সোজা হয়ে দাঁড়ান, হাত শরীর থেকে একটু দূরে</li>
+          <li>ফোন কোমরের উচ্চতায়, ২–৩ মিটার দূরে</li>
+        </ul>
+        <button class="primary" id="measureBtn" type="button" disabled>মাপ বের করুন</button>
+      </div>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="card" id="results">
+    <div class="res-head">
+      <h2>২. মাপের ফলাফল</h2>
+      <div class="actions no-print">
+        <select id="unitSelect" title="একক">
+          <option value="cm">সেমি</option>
+          <option value="in">ইঞ্চি</option>
+        </select>
+        <button class="ghost" id="csvBtn" type="button">CSV ডাউনলোড</button>
+        <button class="ghost" id="printBtn" type="button">প্রিন্ট</button>
+        <button class="ghost" id="againBtn" type="button">নতুন মাপ</button>
+      </div>
+    </div>
+    <p class="meta" id="meta"></p>
+    <div class="warnings" id="warnings"></div>
+
+    <div class="fit-bar no-print">
+      <label for="fitSelect">দেখার ধরন:</label>
+      <select id="fitSelect">
+        <option value="body">শুধু শরীরের আসল মাপ (Body)</option>
+        <option value="slim">দর্জি কাটিং — স্লিম ফিট (বুক +৭.৫, কোমর +৫ সেমি লুজ)</option>
+        <option value="regular">দর্জি কাটিং — রেগুলার ফিট (বুক +১০, কোমর +৭.৫ সেমি লুজ)</option>
+        <option value="loose">দর্জি কাটিং — লুজ / পাঞ্জাবি (বুক +১২.৫, কোমর +১০ সেমি লুজ)</option>
+      </select>
+    </div>
+
+    <div class="summary" id="summary"></div>
+
+    <details id="previewWrap" open>
+      <summary>ভিজ্যুয়াল যাচাইকরণ (AI শরীরের কোন জায়গায় মেপেছে)</summary>
+      <div class="previews" id="previews"></div>
+    </details>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>মাপ</th>
+            <th class="num">AI মাপ</th>
+            <th class="num">ফিতার মাপ</th>
+            <th class="num">পার্থক্য</th>
+          </tr>
+        </thead>
+        <tbody id="mainBody"></tbody>
+      </table>
+    </div>
+
+    <details id="extraWrap">
+      <summary>অতিরিক্ত: সামনে থেকে দেখা চওড়া (দর্জির মাপ নয়)</summary>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>মাপ</th><th class="num">AI মাপ</th><th class="num">ফিতার মাপ</th><th class="num">পার্থক্য</th></tr>
+          </thead>
+          <tbody id="extraBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <div class="legend no-print">
+      <span><span class="diff good">≤ ১ সেমি</span> খুব কাছাকাছি</span>
+      <span><span class="diff warn">≤ ২.৫ সেমি</span> মোটামুটি</span>
+      <span><span class="diff bad">&gt; ২.৫ সেমি</span> অনেক পার্থক্য</span>
+    </div>
+
+    <p class="note">
+      সব প্রসেসিং আপনার ব্রাউজারেই হচ্ছে—কোনো ছবি সার্ভারে আপলোড হয় না।
+      ফিতার মাপ বসালে প্রতিটা মাপের পার্থক্য দেখা যাবে।
+    </p>
+  </div>
+</div>
+
+<script type="module">
+  import { initPoseModel, measureInBrowser } from "./measure-engine.js";
+
+  const IN = 2.54;
+  const FIELDS = [
+    ["neck",                "গলার ঘের",        "ঘের",    "upper", true],
+    ["shoulder_width",      "কাঁধ (এপাশ-ওপাশ)", "চওড়া",  "upper", true],
+    ["chest_circumference", "বুকের ঘের",        "ঘের",    "upper", true],
+    ["waist",               "কোমরের ঘের",       "ঘের",    "upper", true],
+    ["arm_length",          "হাতার দৈর্ঘ্য",       "দৈর্ঘ্য", "upper", true],
+    ["shirt_length",        "শার্টের দৈর্ঘ্য",      "দৈর্ঘ্য", "upper", true],
+    ["hip",                 "হিপের ঘের",        "ঘের",    "lower", true],
+    ["thigh_circumference", "উরুর ঘের",         "ঘের",    "lower", true],
+    ["trouser_length",      "প্যান্টের দৈর্ঘ্য",     "দৈর্ঘ্য", "lower", true],
+    ["neck_width",          "গলার চওড়া",        "সামনে থেকে চওড়া", "extra", false],
+    ["chest_width",         "বুকের চওড়া",        "সামনে থেকে চওড়া", "extra", false],
+    ["waist_width",         "কোমরের চওড়া",       "সামনে থেকে চওড়া", "extra", false],
+    ["hip_width",           "হিপের চওড়া",        "সামনে থেকে চওড়া", "extra", false],
+    ["thigh",               "উরুর চওড়া",         "সামনে থেকে চওড়া", "extra", false],
+  ];
+  const KNOWN = new Map(FIELDS.map(f => [f[0], f]));
+  const GROUP_NAME = { upper: "উপরের অংশ (শার্ট / পাঞ্জাবি)", lower: "নিচের অংশ (প্যান্ট)" };
+
+  const $ = id => document.getElementById(id);
+  const files = { front: null, side: null };
+  let lastData = null;
+  let tape = {};
+  let unit = "cm";
+  let fitMode = "body";
+  let modelReady = false;
+
+  const FIT_EASE_CM = {
+    body:    {},
+    slim:    { chest_circumference: 7.5,  waist: 5.0,  hip: 5.0,  neck: 1.5, thigh_circumference: 4.0 },
+    regular: { chest_circumference: 10.0, waist: 7.5,  hip: 7.5,  neck: 2.0, thigh_circumference: 6.0 },
+    loose:   { chest_circumference: 12.5, waist: 10.0, hip: 10.0, neck: 2.5, thigh_circumference: 8.0 },
+  };
+  const effectiveCm = key => {
+    const base = lastData?.measurements?.[key];
+    if (base == null) return null;
+    return base + (FIT_EASE_CM[fitMode]?.[key] || 0);
+  };
+
+  // Preload AI model in background
+  (async () => {
+    const el = $("serverStatus");
+    try {
+      await initPoseModel();
+      modelReady = true;
+      el.textContent = "● AI প্রস্তুত (Browser)";
+      el.className = "status ok";
+    } catch (err) {
+      console.error(err);
+      el.textContent = "● AI মডেল লোড হয়নি";
+      el.className = "status off";
+    }
+    updateBtn();
+  })();
+
+  function setupDrop(dropId, inputId, key) {
+    const drop = $(dropId), input = $(inputId);
+    const show = file => {
+      files[key] = file;
+      drop.querySelector("img")?.remove();
+      if (file) {
+        const img = document.createElement("img");
+        img.src = URL.createObjectURL(file);
+        drop.appendChild(img);
+        drop.classList.add("has-img");
+      } else {
+        drop.classList.remove("has-img");
+        input.value = "";
+      }
+      updateBtn();
+    };
+    input.addEventListener("change", () => show(input.files[0] || null));
+    drop.querySelector(".clear").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); show(null); });
+    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", e => {
+      const f = e.dataTransfer.files[0];
+      if (f && f.type.startsWith("image/")) show(f);
+    });
+  }
+  setupDrop("dropFront", "frontInput", "front");
+  setupDrop("dropSide", "sideInput", "side");
+
+  function heightCm() {
+    const v = parseFloat($("heightInput").value);
+    if (!isFinite(v) || v <= 0) return null;
+    return $("heightUnit").value === "in" ? v * IN : v;
+  }
+  function updateBtn() {
+    const h = heightCm();
+    $("measureBtn").disabled = !(files.front && h && h >= 80 && h <= 230);
+  }
+  $("heightInput").addEventListener("input", updateBtn);
+  $("heightUnit").addEventListener("change", updateBtn);
+
+  function showMsg(text, kind, spinner) {
+    const m = $("msg");
+    m.className = "msg show " + kind;
+    m.innerHTML = (spinner ? '<span class="spinner"></span>' : "") + text;
+  }
+  function hideMsg() { $("msg").className = "msg"; }
+
+  $("measureBtn").addEventListener("click", async () => {
+    const h = heightCm();
+    $("measureBtn").disabled = true;
+    showMsg(
+      modelReady ? "AI মাপ হিসাব করছে… ১–২ সেকেন্ড লাগবে।" : "প্রথমবার AI মডেল ডাউনলোড হচ্ছে… কয়েক সেকেন্ড অপেক্ষা করুন।",
+      "info",
+      true
+    );
+    try {
+      const data = await measureInBrowser(files.front, files.side, h, $("clothingType").value);
+      hideMsg();
+      lastData = data;
+      tape = {};
+      renderResults();
+      $("results").classList.add("show");
+      $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      console.error(e);
+      showMsg(e?.message || "ছবি প্রসেস করা যায়নি। অন্য ছবি দিয়ে চেষ্টা করুন।", "error");
+    } finally {
+      updateBtn();
+    }
+  });
+
+  const fmt = cm => {
+    if (cm == null || !isFinite(cm)) return "–";
+    const v = unit === "in" ? cm / IN : cm;
+    return v.toFixed(1);
+  };
+  const uLabel = () => unit === "in" ? "ইঞ্চি" : "সেমি";
+  const toBn = s => String(s).replace(/\d/g, d => "০১২৩৪৫৬৭৮৯"[d]);
+
+  function diffCell(key) {
+    const ai = effectiveCm(key), t = tape[key];
+    if (t == null || ai == null) return '<span class="diff none">–</span>';
+    const d = ai - t, a = Math.abs(d);
+    const cls = a <= 1 ? "good" : a <= 2.5 ? "warn" : "bad";
+    const shown = (unit === "in" ? d / IN : d);
+    return `<span class="diff ${cls}">${shown > 0 ? "+" : ""}${shown.toFixed(1)}</span>`;
+  }
+
+  function rowHtml(key, name, kind) {
+    const ai = effectiveCm(key);
+    const ease = FIT_EASE_CM[fitMode]?.[key] || 0;
+    const easeNote = ease > 0 ? ` (+${fmt(ease)} লুজ)` : "";
+    const t = tape[key];
+    const tVal = t == null ? "" : (unit === "in" ? t / IN : t).toFixed(1);
+    return `<tr data-key="${key}">
+      <td><span class="name">${name}</span><span class="type">${kind}${easeNote}</span></td>
+      <td class="num"><b>${fmt(ai)}</b> <span class="type" style="display:inline">${uLabel()}</span></td>
+      <td class="num"><input type="number" step="0.1" min="0" value="${tVal}" placeholder="—" data-tape="${key}"></td>
+      <td class="num" data-diff="${key}">${diffCell(key)}</td>
+    </tr>`;
+  }
+
+  function renderResults() {
+    const m = lastData.measurements;
+    const info = lastData.debug_info || {};
+    const h = info.user_height_cm;
+    const confMap = {
+      high: ["high", "নির্ভরযোগ্যতা: উচ্চ"],
+      medium: ["medium", "নির্ভরযোগ্যতা: মাঝারি"],
+      low: ["low", "নির্ভরযোগ্যতা: কম (পুরো ছবি দিন)"],
+    };
+    const [cCls, cText] = confMap[info.confidence] || ["medium", ""];
+    $("meta").innerHTML =
+      `উচ্চতা ${h ? fmt(h) + " " + uLabel() : "–"} · ` +
+      `${info.side_photo_used ? "সামনের + পাশের ছবি ব্যবহৃত" : "শুধু সামনের ছবি"} · ` +
+      new Date().toLocaleString("bn-BD") +
+      (cText ? `<span class="badge ${cCls}">${cText}</span>` : "");
+
+    const warns = lastData.warnings || [];
+    const wEl = $("warnings");
+    if (warns.length) {
+      wEl.innerHTML = `<b>সতর্কতা / পরামর্শ:</b><ul>${warns.map(w => `<li>${w}</li>`).join("")}</ul>`;
+      wEl.classList.add("show");
+    } else {
+      wEl.classList.remove("show");
+      wEl.innerHTML = "";
+    }
+
+    const prev = lastData.preview || {};
+    let pHtml = "";
+    if (prev.front) {
+      pHtml += `<div class="preview-box"><img src="${prev.front}" alt="Front measurement lines"><div class="cap">সামনের ছবি (শনাক্তকৃত রেখা)</div></div>`;
+    }
+    if (prev.side) {
+      pHtml += `<div class="preview-box"><img src="${prev.side}" alt="Side measurement lines"><div class="cap">পাশের ছবি (পুরুত্ব / ডেপথ রেখা)</div></div>`;
+    }
+    $("previews").innerHTML = pHtml;
+    $("previewWrap").style.display = pHtml ? "" : "none";
+
+    let html = "";
+    for (const g of ["upper", "lower"]) {
+      const rows = FIELDS.filter(f => f[3] === g && m[f[0]] != null);
+      if (!rows.length) continue;
+      html += `<tr class="group"><td colspan="4">${GROUP_NAME[g]}</td></tr>`;
+      html += rows.map(f => rowHtml(f[0], f[1], f[2])).join("");
+    }
+    $("mainBody").innerHTML = html;
+
+    const extra = FIELDS.filter(f => f[3] === "extra" && m[f[0]] != null);
+    $("extraBody").innerHTML = extra.map(f => rowHtml(f[0], f[1], f[2])).join("");
+    $("extraWrap").style.display = extra.length ? "" : "none";
+
+    renderSummary();
+  }
+
+  function renderSummary() {
+    const card = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+    const val = key => effectiveCm(key) != null ? `${fmt(effectiveCm(key))} <small>${uLabel()}</small>` : "–";
+    let html = card("বুক", val("chest_circumference")) + card("কোমর", val("waist")) + card("হিপ", val("hip"));
+
+    const diffs = Object.keys(tape).filter(k => effectiveCm(k) != null).map(k => Math.abs(effectiveCm(k) - tape[k]));
+    if (diffs.length) {
+      const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      html += card(`গড় পার্থক্য (${toBn(diffs.length)}টা মাপ)`, `${fmt(avg)} <small>${uLabel()}</small>`);
+    } else {
+      html += card("গড় পার্থক্য", `<small>ফিতার মাপ বসালে দেখাবে</small>`);
+    }
+    $("summary").innerHTML = html;
+  }
+
+  document.addEventListener("input", e => {
+    const key = e.target.dataset && e.target.dataset.tape;
+    if (!key) return;
+    const v = parseFloat(e.target.value);
+    if (isFinite(v) && v > 0) tape[key] = unit === "in" ? v * IN : v;
+    else delete tape[key];
+    document.querySelectorAll(`[data-diff="${key}"]`).forEach(td => td.innerHTML = diffCell(key));
+    renderSummary();
+  });
+
+  $("unitSelect").addEventListener("change", e => { unit = e.target.value; if (lastData) renderResults(); });
+  $("fitSelect").addEventListener("change", e => { fitMode = e.target.value; if (lastData) renderResults(); });
+  $("printBtn").addEventListener("click", () => window.print());
+  $("againBtn").addEventListener("click", () => {
+    $("results").classList.remove("show");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  $("csvBtn").addEventListener("click", () => {
+    if (!lastData) return;
+    const m = lastData.measurements;
+    const rows = [["measurement", "নাম", "ai_cm", "ai_inch", "tape_cm", "diff_cm"]];
+    const keys = FIELDS.map(f => f[0]).filter(k => m[k] != null);
+    for (const k of keys) {
+      const v = effectiveCm(k);
+      const t = tape[k];
+      rows.push([k, KNOWN.get(k)?.[1] || k, v.toFixed(1), (v / IN).toFixed(2), t ?? "", t != null ? (v - t).toFixed(2) : ""]);
+    }
+    const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "body-measurements.csv";
+    a.click();
+  });
+</script>
+</body>
+</html>
