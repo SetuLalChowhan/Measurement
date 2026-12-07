@@ -1,28 +1,56 @@
 import base64
 import io
 import math
+import os
 import threading
+import urllib.request
 
 import cv2
 import mediapipe as mp
 import numpy as np
 from flask import Flask, jsonify, request
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python import vision as mp_vision
 from PIL import Image, ImageOps
 
 
 app = Flask(__name__)
 
-mp_pose = mp.solutions.pose
+mp_pose = mp.solutions.pose  # used only for the PoseLandmark index enum
 
-# Stateless pose model (static_image_mode=True, smooth_landmarks=False)
-# Guarantees 100% deterministic output for identical input images.
+# The SAME model file the browser version (vercel-web/measure-engine.js) loads,
+# so the Python server and the Vercel site give the same measurements.
+POSE_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task"
+)
+POSE_MODEL_PATH = os.environ.get(
+    "POSE_MODEL_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "pose_landmarker_heavy.task"),
+)
+
+
+def _ensure_pose_model():
+    if not os.path.exists(POSE_MODEL_PATH):
+        os.makedirs(os.path.dirname(POSE_MODEL_PATH), exist_ok=True)
+        print(f"Downloading pose model -> {POSE_MODEL_PATH}")
+        tmp = POSE_MODEL_PATH + ".part"
+        urllib.request.urlretrieve(POSE_MODEL_URL, tmp)
+        os.replace(tmp, POSE_MODEL_PATH)
+    return POSE_MODEL_PATH
+
+
+# Stateless IMAGE-mode landmarker: identical input always gives identical output.
 _pose_lock = threading.Lock()
-_pose_model = mp_pose.Pose(
-    static_image_mode=True,
-    model_complexity=2,
-    enable_segmentation=True,
-    smooth_landmarks=False,
-    min_detection_confidence=0.5,
+_pose_model = mp_vision.PoseLandmarker.create_from_options(
+    mp_vision.PoseLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=_ensure_pose_model()),
+        running_mode=mp_vision.RunningMode.IMAGE,
+        num_poses=1,
+        min_pose_detection_confidence=0.5,
+        min_pose_presence_confidence=0.5,
+        output_segmentation_masks=True,
+    )
 )
 
 DEFAULT_HEIGHT_CM = 170.0
@@ -72,14 +100,16 @@ def resize_for_inference(frame, max_dim=1600):
 
 def run_pose_and_segmentation(frame):
     """Run stateless MediaPipe Pose + Segmentation deterministically."""
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     with _pose_lock:
-        results = _pose_model.process(rgb)
+        results = _pose_model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
 
-    if not results.pose_landmarks or results.segmentation_mask is None:
+    if not results.pose_landmarks or not results.segmentation_masks:
         return None, None, None
 
-    seg = results.segmentation_mask.astype(np.float32)
+    seg = np.array(results.segmentation_masks[0].numpy_view(), dtype=np.float32)
+    if seg.ndim == 3:
+        seg = seg[:, :, 0]
     mask = (seg > 0.5).astype(np.uint8)
 
     # Keep only the largest connected person component to remove background speckles
@@ -92,7 +122,7 @@ def run_pose_and_segmentation(frame):
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
 
-    return results.pose_landmarks.landmark, mask, seg
+    return results.pose_landmarks[0], mask, seg
 
 
 def lm_point(landmarks, landmark_enum, w, h):
@@ -537,6 +567,7 @@ def compute_all_measurements(
     user_height_cm,
     clothing_type="fitted",
     side_data=None,
+    side_failed=False,
 ):
     """Compute all tailor measurements from front (+ optional side) images."""
     fh, fw = front_mask.shape
@@ -591,6 +622,8 @@ def compute_all_measurements(
         if not warnings and side_scale_warns:
             warnings.extend(side_scale_warns)
         side_overlay_b64 = render_overlay_base64(s_frame, s_mask, side_lines)
+    elif side_failed:
+        warnings.append("পাশের ছবিতে শরীর পরিষ্কার শনাক্ত হয়নি—শুধু সামনের ছবি থেকে হিসাব করা হয়েছে।")
     else:
         warnings.append(
             "পাশের ছবি দেওয়া হয়নি—বুকের/কোমরের/হিপের ঘের অনুপাত থেকে অনুমান করা হয়েছে। "
@@ -780,6 +813,7 @@ def compute_all_measurements(
         "calibration_tier": front_tier,
         "confidence": confidence,
         "deterministic": True,
+        "runtime": "python",
         **front_scale_dbg,
     }
 
@@ -830,16 +864,16 @@ def upload_images():
 
     side_file = request.files.get("left_side") or request.files.get("side_image")
     side_data = None
-    extra_warnings = []
+    side_failed = False
     if side_file is not None:
         side_frame = decode_image_exif_safe(side_file.read())
+        side_failed = True
         if side_frame is not None:
             side_frame = resize_for_inference(side_frame)
             s_lm, s_mask, s_seg = run_pose_and_segmentation(side_frame)
             if s_lm is not None:
                 side_data = (side_frame, s_lm, s_mask, s_seg)
-            else:
-                extra_warnings.append("পাশের ছবিতে শরীর পরিষ্কার শনাক্ত হয়নি—শুধু সামনের ছবি থেকে হিসাব করা হয়েছে।")
+                side_failed = False
 
     measurements, debug_info, warnings, preview = compute_all_measurements(
         front_frame=front_frame,
@@ -849,8 +883,8 @@ def upload_images():
         user_height_cm=user_height_cm,
         clothing_type=clothing_type,
         side_data=side_data,
+        side_failed=side_failed,
     )
-    warnings = extra_warnings + warnings
 
     return jsonify({
         "measurements": measurements,

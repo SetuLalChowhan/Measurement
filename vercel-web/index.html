@@ -2,137 +2,211 @@
 <html lang="bn">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>বডি মেজারমেন্ট ডেমো (Browser AI)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d5c4d">
+<title>বডি মেজারমেন্ট — ছবি থেকে দর্জির মাপ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f6f3ee;
-    --card: #ffffff;
-    --ink: #1f2328;
-    --muted: #6b6f76;
-    --line: #e4ded4;
-    --accent: #1d5c4d;
-    --accent-soft: #e5efeb;
-    --good: #1f7a4d;   --good-bg: #e3f3ea;
-    --warn: #9a6400;   --warn-bg: #fbf0d9;
-    --bad:  #b3261e;   --bad-bg:  #fbe4e2;
-    --radius: 14px;
+    --bg: #f6f3ee; --card: #fff; --ink: #1f2328; --muted: #646972; --line: #e4ded4;
+    --accent: #1d5c4d; --accent-2: #154538; --accent-soft: #e5efeb;
+    --good: #1f7a4d; --good-bg: #e3f3ea; --warn: #8a5a00; --warn-bg: #fbf0d9; --bad: #b3261e; --bad-bg: #fbe4e2;
+    --radius: 16px; --safe-b: env(safe-area-inset-bottom, 0px);
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
-    font-size: 16px; line-height: 1.55;
-  }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 60px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
-  h1 { font-size: 28px; margin: 0; letter-spacing: -0.2px; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif; font-size: 16px; line-height: 1.55; }
+  body.cam-open { overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px calc(110px + var(--safe-b)); }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; line-height: 1.2; }
   h1 span { color: var(--accent); }
-  .sub { color: var(--muted); margin: 4px 0 0; }
-  .status { font-size: 14px; padding: 6px 12px; border-radius: 999px; background: #eee; color: var(--muted); white-space: nowrap; }
+  .sub { color: var(--muted); margin: 2px 0 0; font-size: 14px; }
+  .status { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; background: #ebe7e0; color: var(--muted); white-space: nowrap; }
   .status.ok { background: var(--good-bg); color: var(--good); }
   .status.off { background: var(--bad-bg); color: var(--bad); }
 
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
-  .card + .card { margin-top: 20px; }
-  h2 { font-size: 19px; margin: 0 0 14px; }
+  /* stepper */
+  .steps { display: flex; gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; counter-reset: s; }
+  .steps li { flex: 1; text-align: center; font-size: 12.5px; color: var(--muted); counter-increment: s; }
+  .steps li::before { content: counter(s, bengali); display: grid; place-items: center; width: 30px; height: 30px; margin: 0 auto 4px; border-radius: 50%; background: #e7e2d9; font-weight: 700; color: var(--muted); }
+  .steps li::after { content: ""; display: block; height: 3px; border-radius: 2px; background: #e7e2d9; margin-top: 6px; }
+  .steps li.done::before { content: "✓"; background: var(--accent-soft); color: var(--accent); }
+  .steps li.done::after, .steps li.active::after { background: var(--accent); }
+  .steps li.active { color: var(--ink); font-weight: 600; }
+  .steps li.active::before { background: var(--accent); color: #fff; }
 
-  .uploads { display: grid; grid-template-columns: 1fr 1fr 0.8fr; gap: 16px; }
-  @media (max-width: 760px) { .uploads { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .step { display: none; }
+  .step.show { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 18px; font-size: 15px; }
 
-  .drop {
-    position: relative; border: 2px dashed var(--line); border-radius: 12px;
-    aspect-ratio: 3 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    text-align: center; padding: 12px; cursor: pointer; background: #faf8f4; overflow: hidden;
-    transition: border-color .15s, background .15s;
-  }
-  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111; }
-  .drop .label { font-weight: 600; }
-  .drop .hint { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .drop .tag { position: absolute; top: 8px; left: 8px; z-index: 2; font-size: 12px; background: rgba(0,0,0,.65); color: #fff; padding: 2px 8px; border-radius: 6px; display: none; }
-  .drop.has-img .tag { display: block; }
-  .drop .clear { position: absolute; top: 6px; right: 6px; z-index: 3; border: 0; background: rgba(0,0,0,.65); color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; display: none; font-size: 16px; line-height: 1; }
-  .drop.has-img .clear { display: block; }
+  /* step 1 */
+  .field-label { display: block; font-weight: 600; margin-bottom: 8px; }
+  .height-row { display: flex; gap: 8px; }
+  .height-row input { flex: 1; min-width: 0; font-size: 22px; font-weight: 600; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+  .height-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+  .seg button { border: 0; background: transparent; padding: 0 16px; min-height: 48px; cursor: pointer; font-weight: 600; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .help { font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+  .help.err { color: var(--bad); }
+  .choices { display: grid; gap: 10px; margin-top: 4px; }
+  .choice { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; background: #fff; }
+  .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .choice input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .choice b { display: block; }
+  .choice small { color: var(--muted); }
+  .gap { height: 20px; }
 
-  .side-col { display: flex; flex-direction: column; gap: 14px; }
-  label.field { display: block; font-weight: 600; font-size: 15px; }
-  .inline { display: flex; gap: 8px; margin-top: 6px; }
-  input[type=number] {
-    width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
-  }
-  input[type=number]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-  select { font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-  .tips { font-size: 13.5px; color: var(--muted); margin: 0; padding-left: 18px; }
-  .tips li { margin-bottom: 3px; }
+  /* photo steps */
+  .how { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: center; background: #faf8f4; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; }
+  .how svg { width: 96px; height: 150px; }
+  .how ul { margin: 0; padding-left: 18px; font-size: 14.5px; }
+  .how li { margin: 3px 0; }
+  .photo { position: relative; border: 2px dashed #d6cfc3; border-radius: 14px; background: #faf8f4; min-height: 200px; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); transition: border-color .15s, background .15s; }
+  .photo.over { border-color: var(--accent); background: var(--accent-soft); }
+  .photo img { display: none; max-width: 100%; max-height: 52vh; border-radius: 10px; background: #111; }
+  .photo.has-img { border-style: solid; border-color: var(--line); background: #111; padding: 8px; }
+  .photo.has-img img { display: block; }
+  .photo.has-img .empty { display: none; }
+  .photo .remove { position: absolute; top: 10px; right: 10px; display: none; border: 0; border-radius: 999px; background: rgba(0,0,0,.7); color: #fff; padding: 6px 12px; cursor: pointer; font-size: 14px; }
+  .photo.has-img .remove { display: block; }
+  .photo .empty .ico { font-size: 34px; line-height: 1; margin-bottom: 6px; }
+  .src-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  @media (max-width: 420px) { .src-btns { grid-template-columns: 1fr; } }
 
-  button.primary {
-    font: inherit; font-weight: 600; font-size: 17px; border: 0; border-radius: 10px; padding: 12px 18px;
-    background: var(--accent); color: #fff; cursor: pointer; width: 100%;
-  }
-  button.primary:disabled { opacity: .5; cursor: not-allowed; }
-  button.ghost { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
-  button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 10px 18px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font-weight: 600; font-size: 16px; cursor: pointer; text-decoration: none; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-2); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.small { min-height: 40px; padding: 6px 12px; font-size: 14px; border-radius: 10px; }
+  .btn.link { border: 0; background: none; color: var(--accent); min-height: 44px; padding: 6px 4px; text-decoration: underline; text-underline-offset: 3px; }
+  input[type=file] { display: none; }
 
-  .msg { margin-top: 16px; padding: 12px 14px; border-radius: 10px; display: none; }
+  /* bottom action bar (sticky on phones) */
+  .actionbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + var(--safe-b)); }
+  .actionbar .inner { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; }
+  .actionbar .btn { flex: 1; }
+  .actionbar .btn.back { flex: 0 0 auto; }
+  .actionbar[hidden] { display: none; }
+
+  .msg { margin-top: 14px; padding: 12px 14px; border-radius: 12px; display: none; font-size: 15px; }
   .msg.show { display: block; }
   .msg.error { background: var(--bad-bg); color: var(--bad); }
   .msg.info { background: var(--accent-soft); color: var(--accent); }
-  .warnings { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; display: none; }
-  .warnings.show { display: block; }
-  .warnings ul { margin: 4px 0 0; padding-left: 18px; }
-  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
-  .badge.high { background: var(--good-bg); color: var(--good); }
-  .badge.medium { background: var(--warn-bg); color: var(--warn); }
-  .badge.low { background: var(--bad-bg); color: var(--bad); }
-  .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0 18px; }
-  .preview-box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #111; text-align: center; }
-  .preview-box img { width: 100%; max-height: 380px; object-fit: contain; display: block; }
-  .preview-box .cap { background: #faf8f4; color: var(--muted); font-size: 13px; padding: 6px 10px; border-top: 1px solid var(--line); }
-  .fit-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 12px; background: #faf8f4; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
-  .fit-bar label { font-weight: 600; }
   .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 8px; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  #results { display: none; }
-  #results.show { display: block; }
-  .res-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
-  .res-head h2 { margin: 0; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .meta { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
-
-  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .stat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  /* results */
+  .res-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .meta { color: var(--muted); font-size: 14px; margin: 4px 0 14px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-left: 6px; }
+  .badge.high { background: var(--good-bg); color: var(--good); }
+  .badge.medium { background: var(--warn-bg); color: var(--warn); }
+  .badge.low { background: var(--bad-bg); color: var(--bad); }
+  .warnings { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); font-size: 14px; display: none; }
+  .warnings.show { display: block; }
+  .warnings ul { margin: 4px 0 0; padding-left: 18px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .toolbar select { padding: 9px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; min-height: 42px; max-width: 100%; }
+  .toolbar .grow { flex: 1 1 220px; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: #fff; }
   .stat .k { font-size: 13px; color: var(--muted); }
   .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stat .v small { font-size: 14px; font-weight: 500; color: var(--muted); }
+  .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0 4px; }
+  .preview-box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #111; }
+  .preview-box img { width: 100%; max-height: 420px; object-fit: contain; display: block; }
+  .preview-box .cap { background: #faf8f4; color: var(--muted); font-size: 13px; padding: 6px 10px; text-align: center; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; min-height: 32px; }
 
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   th { font-size: 13px; color: var(--muted); font-weight: 600; background: #faf8f4; }
   td.num, th.num { text-align: right; }
   tr.group td { background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; padding: 7px 10px; }
   .name { font-weight: 600; }
   .type { font-size: 12px; color: var(--muted); display: block; font-weight: 400; }
-  td input[type=number] { width: 96px; padding: 6px 8px; text-align: right; }
-  .diff { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 6px; font-weight: 600; font-size: 14px; }
+  .aiv { font-size: 18px; }
+  td input[type=number] { width: 92px; padding: 8px; text-align: right; border: 1.5px solid var(--line); border-radius: 8px; background: #fff; }
+  .diff { display: inline-block; min-width: 58px; text-align: center; padding: 2px 8px; border-radius: 6px; font-weight: 600; font-size: 14px; }
   .diff.good { background: var(--good-bg); color: var(--good); }
   .diff.warn { background: var(--warn-bg); color: var(--warn); }
-  .diff.bad  { background: var(--bad-bg);  color: var(--bad); }
+  .diff.bad { background: var(--bad-bg); color: var(--bad); }
   .diff.none { color: var(--muted); }
-  .table-scroll { overflow-x: auto; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .note { font-size: 13.5px; color: var(--muted); margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 
-  details { margin-top: 16px; }
-  summary { cursor: pointer; color: var(--accent); font-weight: 600; }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 12px; }
-  .note { font-size: 13.5px; color: var(--muted); margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+  /* phones: table rows become cards */
+  @media (max-width: 600px) {
+    .wrap { padding-left: 12px; padding-right: 12px; }
+    .card { padding: 16px; }
+    .how { grid-template-columns: 70px 1fr; gap: 10px; }
+    .how svg { width: 70px; height: 110px; }
+    table thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tr.group td { margin-top: 10px; border-radius: 8px; }
+    tbody tr:not(.group) { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "n a" "t d"; gap: 4px 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+    tbody tr:not(.group) td { border: 0; padding: 0; width: auto; }
+    tbody tr:not(.group) td:nth-child(1) { grid-area: n; }
+    tbody tr:not(.group) td:nth-child(2) { grid-area: a; }
+    tbody tr:not(.group) td:nth-child(3) { grid-area: t; text-align: left; }
+    tbody tr:not(.group) td:nth-child(4) { grid-area: d; align-self: center; }
+    tbody tr:not(.group) td:nth-child(3)::before { content: "ফিতার মাপ: "; font-size: 13px; color: var(--muted); }
+  }
+
+  /* ---------- camera ---------- */
+  .cam { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; display: flex; flex-direction: column; }
+  .cam[hidden] { display: none; }
+  .cam-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; }
+  .cam-title { font-weight: 700; font-size: 17px; }
+  .cam-icon { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; font-size: 20px; cursor: pointer; display: grid; place-items: center; }
+  .cam-view { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+  .cam-stage { position: relative; }
+  .cam-stage video, .cam-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .cam-stage video { object-fit: fill; background: #111; }
+  .cam-stage.mirror video, .cam-stage.mirror canvas { transform: scaleX(-1); }
+  .cam-status { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: calc(100% - 24px); width: max-content; padding: 8px 14px; border-radius: 12px; font-weight: 600; font-size: 16px; text-align: center; background: rgba(0,0,0,.65); backdrop-filter: blur(4px); }
+  .cam-status.good { background: rgba(31,122,77,.92); }
+  .cam-status.warn { background: rgba(160,100,0,.92); }
+  .cam-status.bad { background: rgba(179,38,30,.92); }
+  .cam-count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 140px; font-weight: 700; text-shadow: 0 4px 30px rgba(0,0,0,.6); pointer-events: none; }
+  .cam-count[hidden] { display: none; }
+  .cam-count.pop { animation: pop .9s ease-out; }
+  @keyframes pop { from { transform: scale(1.5); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); opacity: .85; } }
+  .cam-checks { position: absolute; left: 10px; bottom: 10px; margin: 0; padding: 8px 10px; list-style: none; background: rgba(0,0,0,.55); border-radius: 12px; font-size: 13px; max-width: calc(100% - 20px); }
+  .cam-checks li { margin: 2px 0; }
+  .cam-checks li.ok { color: #8ff0b8; }
+  .cam-checks li.no { color: #ffd58a; }
+  .cam-guide { position: absolute; right: 10px; bottom: 10px; width: 54px; opacity: .85; pointer-events: none; }
+  .cam-guide svg { width: 54px; height: 84px; }
+  .cam-guide[data-pose="front"] .g-side, .cam-guide[data-pose="side"] .g-front { display: none; }
+  .cam-controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 14px 16px calc(16px + var(--safe-b)); }
+  .cam-controls[hidden], .cam-review[hidden] { display: none; }
+  .cam-shutter { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: rgba(255,255,255,.25); cursor: pointer; }
+  .cam-shutter:active { background: #fff; }
+  .cam-auto { justify-self: start; border: 0; border-radius: 999px; padding: 8px 12px; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; font-size: 13.5px; min-height: 44px; }
+  .cam-auto[aria-pressed="true"] { background: rgba(52,210,123,.3); }
+  .cam-flip { justify-self: end; }
+  .cam-review { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; z-index: 2; }
+  .cam-review .pic { flex: 1; min-height: 0; display: grid; place-items: center; padding: 10px; }
+  .cam-review img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  .cam-review .bar { display: flex; gap: 10px; padding: 12px 16px calc(16px + var(--safe-b)); }
+  .cam-review .bar .btn { flex: 1; }
+  .cam-review .q { text-align: center; padding: 10px 16px 0; font-size: 15px; color: #ddd; }
 
   @media print {
     body { background: #fff; }
-    .no-print, #inputCard { display: none !important; }
+    .no-print, header .status, .steps, .actionbar, .step:not(#step4) { display: none !important; }
     .card { border: 0; padding: 0; }
     td input[type=number] { border: 0; }
   }
@@ -142,393 +216,545 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>বডি মেজারমেন্ট <span>ডেমো</span></h1>
-      <p class="sub">সামনের ও পাশের ছবি থেকে সরাসরি ব্রাউজারে AI দিয়ে শরীরের মাপ</p>
+      <h1>বডি <span>মেজারমেন্ট</span></h1>
+      <p class="sub">ছবি থেকে AI দিয়ে দর্জির মাপ</p>
     </div>
-    <div id="serverStatus" class="status">AI মডেল লোড হচ্ছে…</div>
+    <div id="engineStatus" class="status">AI লোড হচ্ছে…</div>
   </header>
 
-  <div class="card" id="inputCard">
-    <h2>১. ছবি ও উচ্চতা দিন</h2>
-    <div class="uploads">
-      <div class="drop" id="dropFront">
-        <span class="tag">সামনে</span>
-        <button class="clear" type="button" title="সরান">×</button>
-        <input type="file" accept="image/*" id="frontInput">
-        <div class="label">সামনের ছবি *</div>
-        <div class="hint">ক্লিক করুন বা ছবি টেনে আনুন</div>
-      </div>
-      <div class="drop" id="dropSide">
-        <span class="tag">পাশ</span>
-        <button class="clear" type="button" title="সরান">×</button>
-        <input type="file" accept="image/*" id="sideInput">
-        <div class="label">পাশের ছবি</div>
-        <div class="hint">ঐচ্ছিক</div>
-      </div>
-      <div class="side-col">
-        <label class="field">উচ্চতা *
-          <div class="inline">
-            <input type="number" id="heightInput" min="80" max="230" step="0.1" placeholder="যেমন 170">
-            <select id="heightUnit">
-              <option value="cm">সেমি</option>
-              <option value="in">ইঞ্চি</option>
-            </select>
-          </div>
-        </label>
-        <label class="field">ছবির কাপড়ের ধরন
-          <select id="clothingType" style="width:100%; margin-top:6px;">
-            <option value="fitted">টাইট / ফিটেড (টি-শার্ট, সবচেয়ে নিখুঁত)</option>
-            <option value="regular">সাধারণ কাপড় (শার্ট / প্যান্ট)</option>
-            <option value="thick">মোটা / ঢিলেঢালা (সোয়েটার / হুডি)</option>
-          </select>
-        </label>
-        <ul class="tips">
-          <li>মাথা থেকে পা পর্যন্ত পুরো শরীর ফ্রেমে থাকবে</li>
-          <li>টাইট কাপড়, সাদামাটা ব্যাকগ্রাউন্ড</li>
-          <li>সোজা হয়ে দাঁড়ান, হাত শরীর থেকে একটু দূরে</li>
-          <li>ফোন কোমরের উচ্চতায়, ২–৩ মিটার দূরে</li>
-        </ul>
-        <button class="primary" id="measureBtn" type="button" disabled>মাপ বের করুন</button>
+  <ol class="steps" id="stepper">
+    <li>তথ্য</li><li>সামনের ছবি</li><li>পাশের ছবি</li><li>ফলাফল</li>
+  </ol>
+
+  <!-- STEP 1 -->
+  <section class="step card" id="step1">
+    <h2>আপনার উচ্চতা</h2>
+    <p class="lead">সব মাপ এই উচ্চতা থেকে হিসাব হয়, তাই সঠিক উচ্চতা দিন (জুতা ছাড়া)।</p>
+    <label class="field-label" for="heightInput">উচ্চতা</label>
+    <div class="height-row">
+      <input type="number" id="heightInput" inputmode="decimal" min="80" max="230" step="0.1" placeholder="যেমন 170" autocomplete="off">
+      <div class="seg" role="group" aria-label="একক">
+        <button type="button" data-hunit="cm" aria-pressed="true">সেমি</button>
+        <button type="button" data-hunit="in" aria-pressed="false">ইঞ্চি</button>
       </div>
     </div>
-    <div class="msg" id="msg"></div>
-  </div>
+    <p class="help" id="heightHelp">৮০ থেকে ২৩০ সেমি (৩২–৯০ ইঞ্চি)। ৫ ফুট ৭ ইঞ্চি = ৬৭ ইঞ্চি।</p>
+    <div class="gap"></div>
+    <span class="field-label">ছবিতে কী ধরনের কাপড় পরা থাকবে?</span>
+    <div class="choices">
+      <label class="choice"><input type="radio" name="cloth" value="fitted" checked><span><b>টাইট / ফিটেড</b><small>টি-শার্ট, লেগিংস — সবচেয়ে নিখুঁত</small></span></label>
+      <label class="choice"><input type="radio" name="cloth" value="regular"><span><b>সাধারণ কাপড়</b><small>শার্ট, প্যান্ট</small></span></label>
+      <label class="choice"><input type="radio" name="cloth" value="thick"><span><b>মোটা / ঢিলেঢালা</b><small>সোয়েটার, হুডি</small></span></label>
+    </div>
+  </section>
 
-  <div class="card" id="results">
-    <div class="res-head">
-      <h2>২. মাপের ফলাফল</h2>
-      <div class="actions no-print">
-        <select id="unitSelect" title="একক">
+  <!-- STEP 2 & 3 are generated from one template -->
+  <section class="step card" id="step2"></section>
+  <section class="step card" id="step3"></section>
+
+  <!-- STEP 4 -->
+  <section class="step card" id="step4">
+    <div class="msg" id="msg"></div>
+    <div id="results" hidden>
+      <div class="res-head">
+        <h2>আপনার মাপ</h2>
+        <select id="unitSelect" class="no-print" title="একক" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;min-height:42px">
           <option value="cm">সেমি</option>
           <option value="in">ইঞ্চি</option>
         </select>
-        <button class="ghost" id="csvBtn" type="button">CSV ডাউনলোড</button>
-        <button class="ghost" id="printBtn" type="button">প্রিন্ট</button>
-        <button class="ghost" id="againBtn" type="button">নতুন মাপ</button>
       </div>
-    </div>
-    <p class="meta" id="meta"></p>
-    <div class="warnings" id="warnings"></div>
+      <p class="meta" id="meta"></p>
+      <div class="warnings" id="warnings"></div>
 
-    <div class="fit-bar no-print">
-      <label for="fitSelect">দেখার ধরন:</label>
-      <select id="fitSelect">
-        <option value="body">শুধু শরীরের আসল মাপ (Body)</option>
-        <option value="slim">দর্জি কাটিং — স্লিম ফিট (বুক +৭.৫, কোমর +৫ সেমি লুজ)</option>
-        <option value="regular">দর্জি কাটিং — রেগুলার ফিট (বুক +১০, কোমর +৭.৫ সেমি লুজ)</option>
-        <option value="loose">দর্জি কাটিং — লুজ / পাঞ্জাবি (বুক +১২.৫, কোমর +১০ সেমি লুজ)</option>
-      </select>
-    </div>
+      <div class="toolbar no-print">
+        <select id="fitSelect" class="grow" aria-label="দেখার ধরন">
+          <option value="body">শরীরের আসল মাপ (Body)</option>
+          <option value="slim">দর্জি কাটিং — স্লিম ফিট</option>
+          <option value="regular">দর্জি কাটিং — রেগুলার ফিট</option>
+          <option value="loose">দর্জি কাটিং — লুজ / পাঞ্জাবি</option>
+        </select>
+      </div>
 
-    <div class="summary" id="summary"></div>
+      <div class="summary" id="summary"></div>
 
-    <details id="previewWrap" open>
-      <summary>ভিজ্যুয়াল যাচাইকরণ (AI শরীরের কোন জায়গায় মেপেছে)</summary>
-      <div class="previews" id="previews"></div>
-    </details>
-
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>মাপ</th>
-            <th class="num">AI মাপ</th>
-            <th class="num">ফিতার মাপ</th>
-            <th class="num">পার্থক্য</th>
-          </tr>
-        </thead>
-        <tbody id="mainBody"></tbody>
-      </table>
-    </div>
-
-    <details id="extraWrap">
-      <summary>অতিরিক্ত: সামনে থেকে দেখা চওড়া (দর্জির মাপ নয়)</summary>
       <div class="table-scroll">
         <table>
-          <thead>
-            <tr><th>মাপ</th><th class="num">AI মাপ</th><th class="num">ফিতার মাপ</th><th class="num">পার্থক্য</th></tr>
-          </thead>
-          <tbody id="extraBody"></tbody>
+          <thead><tr><th>মাপ</th><th class="num">AI মাপ</th><th class="num">ফিতার মাপ</th><th class="num">পার্থক্য</th></tr></thead>
+          <tbody id="mainBody"></tbody>
         </table>
       </div>
-    </details>
 
-    <div class="legend no-print">
-      <span><span class="diff good">≤ ১ সেমি</span> খুব কাছাকাছি</span>
-      <span><span class="diff warn">≤ ২.৫ সেমি</span> মোটামুটি</span>
-      <span><span class="diff bad">&gt; ২.৫ সেমি</span> অনেক পার্থক্য</span>
+      <details id="previewWrap">
+        <summary>AI শরীরের কোথায় মেপেছে, ছবিতে দেখুন</summary>
+        <div class="previews" id="previews"></div>
+      </details>
+
+      <details id="extraWrap">
+        <summary>অতিরিক্ত: সামনে থেকে দেখা চওড়া</summary>
+        <table>
+          <thead><tr><th>মাপ</th><th class="num">AI মাপ</th><th class="num">ফিতার মাপ</th><th class="num">পার্থক্য</th></tr></thead>
+          <tbody id="extraBody"></tbody>
+        </table>
+      </details>
+
+      <div class="legend no-print">
+        <span><span class="diff good">≤ ১ সেমি</span> খুব কাছাকাছি</span>
+        <span><span class="diff warn">≤ ২.৫ সেমি</span> মোটামুটি</span>
+        <span><span class="diff bad">&gt; ২.৫ সেমি</span> অনেক পার্থক্য</span>
+      </div>
+
+      <div class="toolbar no-print" style="margin-top:16px">
+        <button class="btn small" id="csvBtn" type="button">⬇ CSV ডাউনলোড</button>
+        <button class="btn small" id="printBtn" type="button">🖨 প্রিন্ট</button>
+      </div>
+
+      <p class="note" id="note"></p>
     </div>
+  </section>
+</div>
 
-    <p class="note">
-      সব প্রসেসিং আপনার ব্রাউজারেই হচ্ছে—কোনো ছবি সার্ভারে আপলোড হয় না।
-      ফিতার মাপ বসালে প্রতিটা মাপের পার্থক্য দেখা যাবে।
-    </p>
+<div class="actionbar no-print" id="actionbar">
+  <div class="inner">
+    <button class="btn back" id="backBtn" type="button">← পেছনে</button>
+    <button class="btn primary" id="nextBtn" type="button">পরের ধাপ →</button>
+  </div>
+</div>
+
+<!-- photo step template -->
+<template id="photoTpl">
+  <h2 data-f="title"></h2>
+  <p class="lead" data-f="lead"></p>
+  <div class="how">
+    <div data-f="art"></div>
+    <ul data-f="tips"></ul>
+  </div>
+  <div class="photo" data-f="drop">
+    <div class="empty"><div class="ico">🧍</div><div>এখনো ছবি দেওয়া হয়নি</div><div style="font-size:13px">নিচের বোতাম চাপুন<span class="desk-only"> বা এখানে ছবি টেনে আনুন</span></div></div>
+    <img alt="">
+    <button class="remove" type="button">✕ মুছুন</button>
+  </div>
+  <div class="src-btns">
+    <button class="btn primary" type="button" data-f="camBtn">📷 ক্যামেরা দিয়ে তুলুন</button>
+    <button class="btn" type="button" data-f="galBtn">🖼 গ্যালারি থেকে নিন</button>
+  </div>
+  <input type="file" accept="image/*" data-f="galInput">
+  <input type="file" accept="image/*" capture="environment" data-f="nativeCam">
+  <p class="help" data-f="camHelp"></p>
+</template>
+
+<!-- live camera -->
+<div class="cam" id="cam" hidden role="dialog" aria-modal="true" aria-label="ক্যামেরা">
+  <div class="cam-top">
+    <button class="cam-icon cam-close" type="button" aria-label="বন্ধ করুন">✕</button>
+    <div class="cam-title"></div>
+    <span style="width:44px"></span>
+  </div>
+  <div class="cam-view">
+    <div class="cam-stage">
+      <video class="cam-video" playsinline muted autoplay></video>
+      <canvas class="cam-overlay"></canvas>
+    </div>
+    <div class="cam-status info"></div>
+    <div class="cam-count" hidden></div>
+    <ul class="cam-checks"></ul>
+    <div class="cam-guide" aria-hidden="true">
+      <svg class="g-front" viewBox="0 0 60 94"><g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><circle cx="30" cy="10" r="7"/><path d="M30 18v34M30 24 14 46M30 24l16 22M30 52l-10 38M30 52l10 38"/></g></svg>
+      <svg class="g-side" viewBox="0 0 60 94"><g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><circle cx="31" cy="10" r="7"/><path d="M30 18v34M30 24l2 26M30 52l-2 38M30 52l2 38"/></g></svg>
+    </div>
+  </div>
+  <div class="cam-controls">
+    <button class="cam-auto" type="button" aria-pressed="true"><span>অটো ছবি: চালু</span></button>
+    <button class="cam-shutter" type="button" aria-label="ছবি তুলুন"></button>
+    <button class="cam-icon cam-flip" type="button" aria-label="ক্যামেরা বদলান">⟲</button>
+  </div>
+  <div class="cam-review" hidden>
+    <p class="q">ছবিতে মাথা থেকে পা পর্যন্ত পরিষ্কার দেখা যাচ্ছে?</p>
+    <div class="pic"><img alt="তোলা ছবি"></div>
+    <div class="bar">
+      <button class="btn cam-retake" type="button">↺ আবার তুলুন</button>
+      <button class="btn primary cam-use" type="button">✓ এটা ব্যবহার করুন</button>
+    </div>
   </div>
 </div>
 
 <script type="module">
   import { initPoseModel, measureInBrowser } from "./measure-engine.js";
+  import { LiveCamera, cameraSupported } from "./camera.js";
 
+  const $ = (id) => document.getElementById(id);
   const IN = 2.54;
-  const FIELDS = [
-    ["neck",                "গলার ঘের",        "ঘের",    "upper", true],
-    ["shoulder_width",      "কাঁধ (এপাশ-ওপাশ)", "চওড়া",  "upper", true],
-    ["chest_circumference", "বুকের ঘের",        "ঘের",    "upper", true],
-    ["waist",               "কোমরের ঘের",       "ঘের",    "upper", true],
-    ["arm_length",          "হাতার দৈর্ঘ্য",       "দৈর্ঘ্য", "upper", true],
-    ["shirt_length",        "শার্টের দৈর্ঘ্য",      "দৈর্ঘ্য", "upper", true],
-    ["hip",                 "হিপের ঘের",        "ঘের",    "lower", true],
-    ["thigh_circumference", "উরুর ঘের",         "ঘের",    "lower", true],
-    ["trouser_length",      "প্যান্টের দৈর্ঘ্য",     "দৈর্ঘ্য", "lower", true],
-    ["neck_width",          "গলার চওড়া",        "সামনে থেকে চওড়া", "extra", false],
-    ["chest_width",         "বুকের চওড়া",        "সামনে থেকে চওড়া", "extra", false],
-    ["waist_width",         "কোমরের চওড়া",       "সামনে থেকে চওড়া", "extra", false],
-    ["hip_width",           "হিপের চওড়া",        "সামনে থেকে চওড়া", "extra", false],
-    ["thigh",               "উরুর চওড়া",         "সামনে থেকে চওড়া", "extra", false],
-  ];
-  const KNOWN = new Map(FIELDS.map(f => [f[0], f]));
-  const GROUP_NAME = { upper: "উপরের অংশ (শার্ট / পাঞ্জাবি)", lower: "নিচের অংশ (প্যান্ট)" };
+  const params = new URLSearchParams(location.search);
+  // Python server: same page is served by demo_server.py; ?api=http://host:port to point elsewhere.
+  const API = (params.get("api") || "").replace(/\/$/, "");
 
-  const $ = id => document.getElementById(id);
-  const files = { front: null, side: null };
-  let lastData = null;
-  let tape = {};
-  let unit = "cm";
-  let fitMode = "body";
+  // ---------------- engine: Python server or in-browser ----------------
+  let engine = "browser";
   let modelReady = false;
-
-  const FIT_EASE_CM = {
-    body:    {},
-    slim:    { chest_circumference: 7.5,  waist: 5.0,  hip: 5.0,  neck: 1.5, thigh_circumference: 4.0 },
-    regular: { chest_circumference: 10.0, waist: 7.5,  hip: 7.5,  neck: 2.0, thigh_circumference: 6.0 },
-    loose:   { chest_circumference: 12.5, waist: 10.0, hip: 10.0, neck: 2.5, thigh_circumference: 8.0 },
-  };
-  const effectiveCm = key => {
-    const base = lastData?.measurements?.[key];
-    if (base == null) return null;
-    return base + (FIT_EASE_CM[fitMode]?.[key] || 0);
-  };
-
-  // Preload AI model in background
+  async function detectEngine() {
+    const forced = params.get("engine");
+    if (forced === "browser") return "browser";
+    try {
+      const r = await fetch(API + "/health", { cache: "no-store" });
+      const j = r.ok ? await r.json() : null;
+      if (j && j.engine === "python") return "server";
+    } catch { /* static hosting, e.g. Vercel */ }
+    return forced === "server" ? "server" : "browser";
+  }
   (async () => {
-    const el = $("serverStatus");
+    const el = $("engineStatus");
+    engine = await detectEngine();
+    if (engine === "server") {
+      modelReady = true;
+      el.textContent = "● AI: Python সার্ভার"; el.className = "status ok";
+      $("note").textContent = "ছবি আপনার নিজের AI সার্ভারে প্রসেস হয়েছে। মাপগুলো আনুমানিক; ছবির মান, ভঙ্গি আর কাপড়ের কারণে কমবেশি হতে পারে।";
+      return;
+    }
+    $("note").textContent = "সব প্রসেসিং আপনার ফোন/ব্রাউজারেই হয়েছে — কোনো ছবি কোথাও আপলোড হয়নি। মাপগুলো আনুমানিক; ছবির মান, ভঙ্গি আর কাপড়ের কারণে কমবেশি হতে পারে।";
     try {
       await initPoseModel();
       modelReady = true;
-      el.textContent = "● AI প্রস্তুত (Browser)";
-      el.className = "status ok";
-    } catch (err) {
-      console.error(err);
-      el.textContent = "● AI মডেল লোড হয়নি";
-      el.className = "status off";
-    }
-    updateBtn();
-  })();
-
-  function setupDrop(dropId, inputId, key) {
-    const drop = $(dropId), input = $(inputId);
-    const show = file => {
-      files[key] = file;
-      drop.querySelector("img")?.remove();
-      if (file) {
-        const img = document.createElement("img");
-        img.src = URL.createObjectURL(file);
-        drop.appendChild(img);
-        drop.classList.add("has-img");
-      } else {
-        drop.classList.remove("has-img");
-        input.value = "";
-      }
-      updateBtn();
-    };
-    input.addEventListener("change", () => show(input.files[0] || null));
-    drop.querySelector(".clear").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); show(null); });
-    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-    drop.addEventListener("drop", e => {
-      const f = e.dataTransfer.files[0];
-      if (f && f.type.startsWith("image/")) show(f);
-    });
-  }
-  setupDrop("dropFront", "frontInput", "front");
-  setupDrop("dropSide", "sideInput", "side");
-
-  function heightCm() {
-    const v = parseFloat($("heightInput").value);
-    if (!isFinite(v) || v <= 0) return null;
-    return $("heightUnit").value === "in" ? v * IN : v;
-  }
-  function updateBtn() {
-    const h = heightCm();
-    $("measureBtn").disabled = !(files.front && h && h >= 80 && h <= 230);
-  }
-  $("heightInput").addEventListener("input", updateBtn);
-  $("heightUnit").addEventListener("change", updateBtn);
-
-  function showMsg(text, kind, spinner) {
-    const m = $("msg");
-    m.className = "msg show " + kind;
-    m.innerHTML = (spinner ? '<span class="spinner"></span>' : "") + text;
-  }
-  function hideMsg() { $("msg").className = "msg"; }
-
-  $("measureBtn").addEventListener("click", async () => {
-    const h = heightCm();
-    $("measureBtn").disabled = true;
-    showMsg(
-      modelReady ? "AI মাপ হিসাব করছে… ১–২ সেকেন্ড লাগবে।" : "প্রথমবার AI মডেল ডাউনলোড হচ্ছে… কয়েক সেকেন্ড অপেক্ষা করুন।",
-      "info",
-      true
-    );
-    try {
-      const data = await measureInBrowser(files.front, files.side, h, $("clothingType").value);
-      hideMsg();
-      lastData = data;
-      tape = {};
-      renderResults();
-      $("results").classList.add("show");
-      $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+      el.textContent = "● AI প্রস্তুত"; el.className = "status ok";
     } catch (e) {
       console.error(e);
-      showMsg(e?.message || "ছবি প্রসেস করা যায়নি। অন্য ছবি দিয়ে চেষ্টা করুন।", "error");
-    } finally {
-      updateBtn();
+      el.textContent = "● AI লোড হয়নি"; el.className = "status off";
     }
+  })();
+
+  // ---------------- steps ----------------
+  let step = 1;
+  const files = { front: null, side: null };
+  const camera = new LiveCamera($("cam"));
+
+  function goTo(n) {
+    step = n;
+    document.querySelectorAll(".step").forEach((s, i) => s.classList.toggle("show", i + 1 === n));
+    [...$("stepper").children].forEach((li, i) => {
+      li.classList.toggle("active", i + 1 === n);
+      li.classList.toggle("done", i + 1 < n);
+    });
+    renderActionbar();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function renderActionbar() {
+    const back = $("backBtn"), next = $("nextBtn");
+    $("actionbar").hidden = false;
+    back.hidden = step === 1;
+    back.textContent = "← পেছনে";
+    if (step === 1) { next.textContent = "পরের ধাপ →"; next.disabled = false; }
+    if (step === 2) { next.textContent = "পরের ধাপ →"; next.disabled = !files.front; }
+    if (step === 3) { next.textContent = files.side ? "📏 মাপ বের করুন" : "পাশের ছবি ছাড়াই মাপ বের করুন"; next.disabled = false; }
+    if (step === 4) { back.textContent = "← ছবি বদলান"; next.textContent = "↺ নতুন মাপ"; next.disabled = false; }
+  }
+
+  $("backBtn").addEventListener("click", () => {
+    if (step === 4) { goTo(files.side ? 3 : 2); return; }
+    goTo(step - 1);
+  });
+  $("nextBtn").addEventListener("click", () => {
+    if (step === 1) { if (validHeight()) goTo(2); return; }
+    if (step === 2) { goTo(3); return; }
+    if (step === 3) { goTo(4); runMeasure(); return; }
+    if (step === 4) { resetAll(); }
   });
 
-  const fmt = cm => {
-    if (cm == null || !isFinite(cm)) return "–";
-    const v = unit === "in" ? cm / IN : cm;
-    return v.toFixed(1);
+  // ---------------- step 1: height ----------------
+  let hUnit = "cm";
+  const heightCm = () => {
+    const v = parseFloat($("heightInput").value);
+    if (!isFinite(v) || v <= 0) return null;
+    return hUnit === "in" ? v * IN : v;
   };
-  const uLabel = () => unit === "in" ? "ইঞ্চি" : "সেমি";
-  const toBn = s => String(s).replace(/\d/g, d => "০১২৩৪৫৬৭৮৯"[d]);
+  function validHeight() {
+    const h = heightCm(), help = $("heightHelp");
+    const ok = h && h >= 80 && h <= 230;
+    help.classList.toggle("err", !ok);
+    help.textContent = ok
+      ? `ঠিক আছে: ${h.toFixed(1)} সেমি (${(h / IN).toFixed(1)} ইঞ্চি)`
+      : "সঠিক উচ্চতা লিখুন: ৮০ থেকে ২৩০ সেমি (৩২–৯০ ইঞ্চি)।";
+    if (!ok) $("heightInput").focus();
+    return ok;
+  }
+  document.querySelectorAll("[data-hunit]").forEach((b) => b.addEventListener("click", () => {
+    const cur = heightCm();
+    hUnit = b.dataset.hunit;
+    document.querySelectorAll("[data-hunit]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    if (cur) $("heightInput").value = (hUnit === "in" ? cur / IN : cur).toFixed(1).replace(/\.0$/, "");
+    $("heightInput").placeholder = hUnit === "in" ? "যেমন 67" : "যেমন 170";
+  }));
+  $("heightInput").addEventListener("input", () => { if ($("heightHelp").classList.contains("err")) validHeight(); });
+  $("heightInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("nextBtn").click(); });
+  const savedH = localStorage.getItem("bm_height");
+  if (savedH) $("heightInput").value = savedH;
+
+  // ---------------- steps 2 & 3: photos ----------------
+  const ART_FRONT = `<svg viewBox="0 0 60 94" aria-hidden="true"><g fill="none" stroke="#1d5c4d" stroke-width="3" stroke-linecap="round"><circle cx="30" cy="10" r="7"/><path d="M30 18v34M30 24 14 46M30 24l16 22M30 52l-10 38M30 52l10 38"/></g></svg>`;
+  const ART_SIDE = `<svg viewBox="0 0 60 94" aria-hidden="true"><g fill="none" stroke="#1d5c4d" stroke-width="3" stroke-linecap="round"><circle cx="32" cy="10" r="7"/><path d="M38 10h3"/><path d="M30 18v34M30 24l2 26M30 52l-2 38M30 52l3 38M28 90h8"/></g></svg>`;
+  const STEP_INFO = {
+    front: {
+      el: "step2", title: "সামনের ছবি", lead: "ক্যামেরার দিকে সোজা মুখ করে দাঁড়িয়ে ছবি তুলুন।",
+      art: ART_FRONT,
+      tips: ["মাথা থেকে পা পুরোটা ফ্রেমে", "দুই হাত শরীর থেকে একটু দূরে", "টাইট কাপড়, পেছনে সাদামাটা দেয়াল", "ফোন কোমরের উচ্চতায়, ২–৩ মিটার দূরে"],
+    },
+    side: {
+      el: "step3", title: "পাশের ছবি (ঐচ্ছিক, তবে ভালো)", lead: "পাশ ফিরে দাঁড়ান। এতে বুক, কোমর আর হিপের ঘের অনেক বেশি নিখুঁত হয়।",
+      art: ART_SIDE,
+      tips: ["পুরো পাশ ফিরে দাঁড়ান", "হাত সোজা নিচে, শরীরের পাশে", "সামনের ছবির মতো একই দূরত্বে", "মাথা থেকে পা পুরোটা ফ্রেমে"],
+    },
+  };
+  const isTouch = matchMedia("(pointer: coarse)").matches;
+
+  function buildPhotoStep(key) {
+    const info = STEP_INFO[key];
+    const root = $(info.el);
+    root.appendChild($("photoTpl").content.cloneNode(true));
+    const f = (n) => root.querySelector(`[data-f="${n}"]`);
+    f("title").textContent = info.title;
+    f("lead").textContent = info.lead;
+    f("art").innerHTML = info.art;
+    f("tips").innerHTML = info.tips.map((t) => `<li>${t}</li>`).join("");
+    if (isTouch) root.querySelectorAll(".desk-only").forEach((e) => e.remove());
+
+    const drop = f("drop"), img = drop.querySelector("img");
+    const set = (file) => {
+      files[key] = file;
+      if (file) { img.src = URL.createObjectURL(file); drop.classList.add("has-img"); }
+      else { img.removeAttribute("src"); drop.classList.remove("has-img"); }
+      f("camBtn").textContent = file ? "📷 আবার তুলুন" : "📷 ক্যামেরা দিয়ে তুলুন";
+      f("galBtn").textContent = file ? "🖼 অন্য ছবি নিন" : "🖼 গ্যালারি থেকে নিন";
+      renderActionbar();
+    };
+    drop.querySelector(".remove").addEventListener("click", () => set(null));
+    f("galBtn").addEventListener("click", () => f("galInput").click());
+    for (const n of ["galInput", "nativeCam"]) {
+      f(n).addEventListener("change", (e) => { const file = e.target.files[0]; if (file) set(file); e.target.value = ""; });
+    }
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", (e) => { const file = e.dataTransfer.files[0]; if (file && file.type.startsWith("image/")) set(file); });
+
+    f("camBtn").addEventListener("click", async () => {
+      const help = f("camHelp");
+      help.textContent = ""; help.classList.remove("err");
+      if (!cameraSupported()) { f("nativeCam").click(); return; }
+      try {
+        const file = await camera.open(key);
+        if (file) set(file);
+      } catch (err) {
+        console.error(err);
+        help.classList.add("err");
+        help.textContent = err && err.name === "NotAllowedError"
+          ? "ক্যামেরার অনুমতি দেওয়া হয়নি। ব্রাউজারের সেটিংসে ক্যামেরা চালু করুন, অথবা ফোনের ক্যামেরা অ্যাপ দিয়ে তুলে গ্যালারি থেকে দিন।"
+          : "লাইভ ক্যামেরা চালু হয়নি — ফোনের নিজের ক্যামেরা খোলা হচ্ছে।";
+        if (!err || err.name !== "NotAllowedError") f("nativeCam").click();
+      }
+    });
+    f("camHelp").textContent = cameraSupported()
+      ? "লাইভ ক্যামেরা আপনাকে বলে দেবে কোথায় দাঁড়াতে হবে, সব ঠিক হলে নিজেই ৩-২-১ গুনে ছবি তুলবে। ফোন কোথাও দাঁড় করিয়ে রেখেও তুলতে পারেন।"
+      : "";
+  }
+  buildPhotoStep("front");
+  buildPhotoStep("side");
+
+  // ---------------- measure ----------------
+  const ERRORS_BN = [
+    [/No person detected/i, "ছবিতে কোনো মানুষ পাওয়া যায়নি। ফ্রেমে পরিষ্কারভাবে দাঁড়িয়ে আবার ছবি তুলুন।"],
+    [/full body/i, "পুরো শরীর ফ্রেমে আসেনি। মাথা থেকে পা পর্যন্ত যেন দেখা যায়, এমনভাবে ছবি তুলুন।"],
+    [/step back/i, "ক্যামেরা থেকে আরেকটু দূরে দাঁড়ান। শুধু মুখ না, পুরো শরীর দেখা যেতে হবে।"],
+    [/Missing front/i, "সামনের ছবি দেওয়া হয়নি।"],
+    [/arent providing images correctly/i, "ছবিটা ঠিকমতো পড়া যায়নি। অন্য একটা ছবি দিয়ে চেষ্টা করুন।"],
+  ];
+
+  async function measureOnServer(h, cloth) {
+    const fd = new FormData();
+    fd.append("front", files.front);
+    if (files.side) fd.append("left_side", files.side);
+    fd.append("height_cm", h.toFixed(1));
+    fd.append("clothing_type", cloth);
+    let r;
+    try { r = await fetch(API + "/upload_images", { method: "POST", body: fd }); }
+    catch { throw new Error("AI সার্ভারের সাথে সংযোগ হয়নি। টার্মিনালে python demo_server.py চালু আছে কিনা দেখুন।"); }
+    let data = null;
+    try { data = await r.json(); } catch {}
+    if (!r.ok || !data || data.error) {
+      const raw = (data && data.error) || `সার্ভার এরর (${r.status})`;
+      throw new Error((ERRORS_BN.find(([re]) => re.test(raw)) || [null, raw])[1]);
+    }
+    return data;
+  }
+
+  function showMsg(html, kind, spinner) {
+    const m = $("msg");
+    m.className = "msg show " + kind;
+    m.innerHTML = (spinner ? '<span class="spinner"></span>' : "") + html;
+  }
+
+  let lastData = null, tape = {}, unit = "cm", fitMode = "body";
+
+  async function runMeasure() {
+    const h = heightCm();
+    const cloth = document.querySelector('input[name="cloth"]:checked').value;
+    localStorage.setItem("bm_height", $("heightInput").value);
+    $("results").hidden = true;
+    $("nextBtn").disabled = true; $("backBtn").disabled = true;
+    showMsg(modelReady ? "AI মাপ হিসাব করছে… কয়েক সেকেন্ড লাগবে।" : "প্রথমবার AI মডেল ডাউনলোড হচ্ছে… একটু অপেক্ষা করুন।", "info", true);
+    try {
+      const data = engine === "server"
+        ? await measureOnServer(h, cloth)
+        : await measureInBrowser(files.front, files.side, h, cloth);
+      if (!data.measurements || !Object.keys(data.measurements).length) throw new Error("ছবি থেকে কোনো মাপ পাওয়া যায়নি। পুরো শরীর দেখা যায় এমন আরেকটা ছবি দিন।");
+      $("msg").className = "msg";
+      lastData = data; tape = {};
+      renderResults();
+      $("results").hidden = false;
+    } catch (e) {
+      console.error(e);
+      showMsg(`${e?.message || "ছবি প্রসেস করা যায়নি।"}<br><br><button class="btn small" type="button" id="retryPhotos">← ছবি বদলান</button>`, "error");
+      $("retryPhotos").addEventListener("click", () => goTo(2));
+    } finally {
+      $("nextBtn").disabled = false; $("backBtn").disabled = false;
+    }
+  }
+
+  function resetAll() {
+    files.front = files.side = null;
+    for (const id of ["step2", "step3"]) $(id).querySelector(".remove").click();
+    lastData = null;
+    $("results").hidden = true;
+    goTo(2);
+  }
+
+  // ---------------- results ----------------
+  const FIELDS = [
+    ["neck", "গলার ঘের", "ঘের", "upper"],
+    ["shoulder_width", "কাঁধ (এপাশ-ওপাশ)", "চওড়া", "upper"],
+    ["chest_circumference", "বুকের ঘের", "ঘের", "upper"],
+    ["waist", "কোমরের ঘের", "ঘের", "upper"],
+    ["arm_length", "হাতার দৈর্ঘ্য", "দৈর্ঘ্য", "upper"],
+    ["shirt_length", "শার্টের দৈর্ঘ্য", "দৈর্ঘ্য", "upper"],
+    ["hip", "হিপের ঘের", "ঘের", "lower"],
+    ["thigh_circumference", "উরুর ঘের", "ঘের", "lower"],
+    ["trouser_length", "প্যান্টের দৈর্ঘ্য", "দৈর্ঘ্য", "lower"],
+    ["neck_width", "গলার চওড়া", "সামনে থেকে চওড়া", "extra"],
+    ["chest_width", "বুকের চওড়া", "সামনে থেকে চওড়া", "extra"],
+    ["waist_width", "কোমরের চওড়া", "সামনে থেকে চওড়া", "extra"],
+    ["hip_width", "হিপের চওড়া", "সামনে থেকে চওড়া", "extra"],
+    ["thigh", "উরুর চওড়া", "সামনে থেকে চওড়া", "extra"],
+  ];
+  const KNOWN = new Map(FIELDS.map((f) => [f[0], f]));
+  const GROUP_NAME = { upper: "উপরের অংশ (শার্ট / পাঞ্জাবি)", lower: "নিচের অংশ (প্যান্ট)" };
+  const FIT_EASE_CM = {
+    body: {},
+    slim: { chest_circumference: 7.5, waist: 5.0, hip: 5.0, neck: 1.5, thigh_circumference: 4.0 },
+    regular: { chest_circumference: 10.0, waist: 7.5, hip: 7.5, neck: 2.0, thigh_circumference: 6.0 },
+    loose: { chest_circumference: 12.5, waist: 10.0, hip: 10.0, neck: 2.5, thigh_circumference: 8.0 },
+  };
+  const effectiveCm = (key) => {
+    const base = lastData?.measurements?.[key];
+    return base == null ? null : base + (FIT_EASE_CM[fitMode]?.[key] || 0);
+  };
+  const fmt = (cm) => (cm == null || !isFinite(cm) ? "–" : (unit === "in" ? cm / IN : cm).toFixed(1));
+  const uLabel = () => (unit === "in" ? "ইঞ্চি" : "সেমি");
+  const toBn = (s) => String(s).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[d]);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function diffCell(key) {
     const ai = effectiveCm(key), t = tape[key];
     if (t == null || ai == null) return '<span class="diff none">–</span>';
     const d = ai - t, a = Math.abs(d);
     const cls = a <= 1 ? "good" : a <= 2.5 ? "warn" : "bad";
-    const shown = (unit === "in" ? d / IN : d);
+    const shown = unit === "in" ? d / IN : d;
     return `<span class="diff ${cls}">${shown > 0 ? "+" : ""}${shown.toFixed(1)}</span>`;
   }
 
   function rowHtml(key, name, kind) {
-    const ai = effectiveCm(key);
     const ease = FIT_EASE_CM[fitMode]?.[key] || 0;
     const easeNote = ease > 0 ? ` (+${fmt(ease)} লুজ)` : "";
     const t = tape[key];
     const tVal = t == null ? "" : (unit === "in" ? t / IN : t).toFixed(1);
-    return `<tr data-key="${key}">
-      <td><span class="name">${name}</span><span class="type">${kind}${easeNote}</span></td>
-      <td class="num"><b>${fmt(ai)}</b> <span class="type" style="display:inline">${uLabel()}</span></td>
-      <td class="num"><input type="number" step="0.1" min="0" value="${tVal}" placeholder="—" data-tape="${key}"></td>
+    return `<tr>
+      <td><span class="name">${esc(name)}</span><span class="type">${kind}${easeNote}</span></td>
+      <td class="num"><b class="aiv">${fmt(effectiveCm(key))}</b> <span class="type" style="display:inline">${uLabel()}</span></td>
+      <td class="num"><input type="number" inputmode="decimal" step="0.1" min="0" value="${tVal}" placeholder="—" data-tape="${key}" aria-label="${esc(name)} ফিতার মাপ"></td>
       <td class="num" data-diff="${key}">${diffCell(key)}</td>
     </tr>`;
   }
 
   function renderResults() {
-    const m = lastData.measurements;
-    const info = lastData.debug_info || {};
-    const h = info.user_height_cm;
-    const confMap = {
-      high: ["high", "নির্ভরযোগ্যতা: উচ্চ"],
-      medium: ["medium", "নির্ভরযোগ্যতা: মাঝারি"],
-      low: ["low", "নির্ভরযোগ্যতা: কম (পুরো ছবি দিন)"],
-    };
+    const m = lastData.measurements, info = lastData.debug_info || {};
+    const confMap = { high: ["high", "নির্ভরযোগ্যতা: উচ্চ"], medium: ["medium", "নির্ভরযোগ্যতা: মাঝারি"], low: ["low", "নির্ভরযোগ্যতা: কম"] };
     const [cCls, cText] = confMap[info.confidence] || ["medium", ""];
     $("meta").innerHTML =
-      `উচ্চতা ${h ? fmt(h) + " " + uLabel() : "–"} · ` +
-      `${info.side_photo_used ? "সামনের + পাশের ছবি ব্যবহৃত" : "শুধু সামনের ছবি"} · ` +
-      new Date().toLocaleString("bn-BD") +
-      (cText ? `<span class="badge ${cCls}">${cText}</span>` : "");
+      `উচ্চতা ${info.user_height_cm ? fmt(info.user_height_cm) + " " + uLabel() : "–"} · ` +
+      `${info.side_photo_used ? "সামনের + পাশের ছবি" : "শুধু সামনের ছবি"}` +
+      (cText ? ` <span class="badge ${cCls}">${cText}</span>` : "");
 
     const warns = lastData.warnings || [];
-    const wEl = $("warnings");
-    if (warns.length) {
-      wEl.innerHTML = `<b>সতর্কতা / পরামর্শ:</b><ul>${warns.map(w => `<li>${w}</li>`).join("")}</ul>`;
-      wEl.classList.add("show");
-    } else {
-      wEl.classList.remove("show");
-      wEl.innerHTML = "";
-    }
+    $("warnings").innerHTML = warns.length ? `<b>পরামর্শ:</b><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "";
+    $("warnings").classList.toggle("show", warns.length > 0);
 
     const prev = lastData.preview || {};
-    let pHtml = "";
-    if (prev.front) {
-      pHtml += `<div class="preview-box"><img src="${prev.front}" alt="Front measurement lines"><div class="cap">সামনের ছবি (শনাক্তকৃত রেখা)</div></div>`;
-    }
-    if (prev.side) {
-      pHtml += `<div class="preview-box"><img src="${prev.side}" alt="Side measurement lines"><div class="cap">পাশের ছবি (পুরুত্ব / ডেপথ রেখা)</div></div>`;
-    }
-    $("previews").innerHTML = pHtml;
-    $("previewWrap").style.display = pHtml ? "" : "none";
+    let p = "";
+    if (prev.front) p += `<div class="preview-box"><img src="${prev.front}" alt="সামনের ছবিতে মাপের রেখা"><div class="cap">সামনের ছবি</div></div>`;
+    if (prev.side) p += `<div class="preview-box"><img src="${prev.side}" alt="পাশের ছবিতে মাপের রেখা"><div class="cap">পাশের ছবি (পুরুত্ব)</div></div>`;
+    $("previews").innerHTML = p;
+    $("previewWrap").style.display = p ? "" : "none";
 
     let html = "";
     for (const g of ["upper", "lower"]) {
-      const rows = FIELDS.filter(f => f[3] === g && m[f[0]] != null);
+      const rows = FIELDS.filter((f) => f[3] === g && m[f[0]] != null);
       if (!rows.length) continue;
-      html += `<tr class="group"><td colspan="4">${GROUP_NAME[g]}</td></tr>`;
-      html += rows.map(f => rowHtml(f[0], f[1], f[2])).join("");
+      html += `<tr class="group"><td colspan="4">${GROUP_NAME[g]}</td></tr>` + rows.map((f) => rowHtml(f[0], f[1], f[2])).join("");
     }
+    const unknown = Object.keys(m).filter((k) => !KNOWN.has(k));
+    if (unknown.length) html += `<tr class="group"><td colspan="4">অন্যান্য</td></tr>` + unknown.map((k) => rowHtml(k, k.replace(/_/g, " "), "")).join("");
     $("mainBody").innerHTML = html;
 
-    const extra = FIELDS.filter(f => f[3] === "extra" && m[f[0]] != null);
-    $("extraBody").innerHTML = extra.map(f => rowHtml(f[0], f[1], f[2])).join("");
+    const extra = FIELDS.filter((f) => f[3] === "extra" && m[f[0]] != null);
+    $("extraBody").innerHTML = extra.map((f) => rowHtml(f[0], f[1], f[2])).join("");
     $("extraWrap").style.display = extra.length ? "" : "none";
-
     renderSummary();
   }
 
   function renderSummary() {
     const card = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
-    const val = key => effectiveCm(key) != null ? `${fmt(effectiveCm(key))} <small>${uLabel()}</small>` : "–";
+    const val = (key) => (effectiveCm(key) != null ? `${fmt(effectiveCm(key))} <small>${uLabel()}</small>` : "–");
     let html = card("বুক", val("chest_circumference")) + card("কোমর", val("waist")) + card("হিপ", val("hip"));
-
-    const diffs = Object.keys(tape).filter(k => effectiveCm(k) != null).map(k => Math.abs(effectiveCm(k) - tape[k]));
-    if (diffs.length) {
-      const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
-      html += card(`গড় পার্থক্য (${toBn(diffs.length)}টা মাপ)`, `${fmt(avg)} <small>${uLabel()}</small>`);
-    } else {
-      html += card("গড় পার্থক্য", `<small>ফিতার মাপ বসালে দেখাবে</small>`);
-    }
+    const diffs = Object.keys(tape).filter((k) => effectiveCm(k) != null).map((k) => Math.abs(effectiveCm(k) - tape[k]));
+    html += diffs.length
+      ? card(`গড় পার্থক্য (${toBn(diffs.length)}টা)`, `${fmt(diffs.reduce((a, b) => a + b, 0) / diffs.length)} <small>${uLabel()}</small>`)
+      : card("ফিতার সাথে মিলান", `<small>টেবিলে ফিতার মাপ বসান</small>`);
     $("summary").innerHTML = html;
   }
 
-  document.addEventListener("input", e => {
+  document.addEventListener("input", (e) => {
     const key = e.target.dataset && e.target.dataset.tape;
     if (!key) return;
     const v = parseFloat(e.target.value);
-    if (isFinite(v) && v > 0) tape[key] = unit === "in" ? v * IN : v;
-    else delete tape[key];
-    document.querySelectorAll(`[data-diff="${key}"]`).forEach(td => td.innerHTML = diffCell(key));
+    if (isFinite(v) && v > 0) tape[key] = unit === "in" ? v * IN : v; else delete tape[key];
+    document.querySelectorAll(`[data-diff="${key}"]`).forEach((td) => (td.innerHTML = diffCell(key)));
     renderSummary();
   });
-
-  $("unitSelect").addEventListener("change", e => { unit = e.target.value; if (lastData) renderResults(); });
-  $("fitSelect").addEventListener("change", e => { fitMode = e.target.value; if (lastData) renderResults(); });
+  $("unitSelect").addEventListener("change", (e) => { unit = e.target.value; if (lastData) renderResults(); });
+  $("fitSelect").addEventListener("change", (e) => { fitMode = e.target.value; if (lastData) renderResults(); });
   $("printBtn").addEventListener("click", () => window.print());
-  $("againBtn").addEventListener("click", () => {
-    $("results").classList.remove("show");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  });
-
   $("csvBtn").addEventListener("click", () => {
     if (!lastData) return;
     const m = lastData.measurements;
     const rows = [["measurement", "নাম", "ai_cm", "ai_inch", "tape_cm", "diff_cm"]];
-    const keys = FIELDS.map(f => f[0]).filter(k => m[k] != null);
+    const keys = [...FIELDS.map((f) => f[0]).filter((k) => m[k] != null), ...Object.keys(m).filter((k) => !KNOWN.has(k))];
     for (const k of keys) {
-      const v = effectiveCm(k);
-      const t = tape[k];
-      rows.push([k, KNOWN.get(k)?.[1] || k, v.toFixed(1), (v / IN).toFixed(2), t ?? "", t != null ? (v - t).toFixed(2) : ""]);
+      const v = effectiveCm(k), t = tape[k];
+      rows.push([k, KNOWN.get(k)?.[1] || k, v.toFixed(1), (v / IN).toFixed(2), t != null ? t.toFixed(1) : "", t != null ? (v - t).toFixed(2) : ""]);
     }
-    const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = "﻿" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = "body-measurements.csv";
     a.click();
   });
+
+  goTo(1);
 </script>
 </body>
 </html>

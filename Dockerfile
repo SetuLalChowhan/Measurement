@@ -11,7 +11,12 @@ WORKDIR /app
 COPY requirements-deploy.txt .
 RUN pip install --no-cache-dir -r requirements-deploy.txt
 
-COPY app.py demo_server.py index.html ./
+# Same model file the browser version uses (downloaded at build time, not at startup)
+ENV POSE_MODEL_PATH=/app/models/pose_landmarker_heavy.task
+RUN mkdir -p /app/models && python -c "import urllib.request; urllib.request.urlretrieve('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task', '/app/models/pose_landmarker_heavy.task')"
+
+COPY app.py demo_server.py ./
+COPY vercel-web ./vercel-web
 
 ENV PORT=7860
 ENV HOME=/tmp

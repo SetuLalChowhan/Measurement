@@ -1,10 +1,15 @@
 // Browser-side deterministic body measurement engine using @mediapipe/tasks-vision
 // Ports the full silhouette + side-depth + arm-stripping + Ramanujan pipeline from app.py.
 
-const VISION_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18";
+// Same MediaPipe version as the Python server (mediapipe==0.10.20) and the same
+// pose_landmarker_heavy.task model, so both give the same measurements.
+const VISION_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.20";
 const WASM_ROOT = `${VISION_CDN}/wasm`;
 const POSE_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task";
+// Small, fast model used only for the live camera guide (not for measuring).
+const LIVE_MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
 // MediaPipe Pose 33-landmark indices
 const LM = {
@@ -43,39 +48,71 @@ const FALLBACK_DEPTH_RATIO = {
   thigh: 0.98,
 };
 
+let visionPromise = null;
 let landmarkerPromise = null;
+let livePromise = null;
+
+function loadVision() {
+  if (!visionPromise) {
+    visionPromise = (async () => {
+      const mod = await import(`${VISION_CDN}/vision_bundle.mjs`);
+      const fileset = await mod.FilesetResolver.forVisionTasks(WASM_ROOT);
+      return { PoseLandmarker: mod.PoseLandmarker, fileset };
+    })();
+    visionPromise.catch(() => (visionPromise = null));
+  }
+  return visionPromise;
+}
 
 export async function initPoseModel() {
   if (landmarkerPromise) return landmarkerPromise;
   landmarkerPromise = (async () => {
-    const { FilesetResolver, PoseLandmarker } = await import(`${VISION_CDN}/vision_bundle.mjs`);
-    const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
-    try {
-      return await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
-        runningMode: "IMAGE",
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        outputSegmentationMasks: true,
-      });
-    } catch {
-      // Fallback to CPU if WebGL GPU delegate is unavailable
-      return await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
-        runningMode: "IMAGE",
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        outputSegmentationMasks: true,
-      });
-    }
+    const { PoseLandmarker, fileset } = await loadVision();
+    // CPU delegate on purpose: the Python server also runs this model on CPU (XNNPACK).
+    // The GPU path rounds differently and changed results by several cm.
+    return PoseLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+      runningMode: "IMAGE",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      outputSegmentationMasks: true,
+    });
   })();
+  landmarkerPromise.catch(() => (landmarkerPromise = null));
   return landmarkerPromise;
 }
 
+/** Fast VIDEO-mode model for the real-time camera guide. */
+export async function initLivePoseModel() {
+  if (livePromise) return livePromise;
+  livePromise = (async () => {
+    const { PoseLandmarker, fileset } = await loadVision();
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: LIVE_MODEL_URL, delegate },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    try {
+      return await PoseLandmarker.createFromOptions(fileset, opts("GPU"));
+    } catch {
+      return PoseLandmarker.createFromOptions(fileset, opts("CPU"));
+    }
+  })();
+  livePromise.catch(() => (livePromise = null));
+  return livePromise;
+}
+
 async function decodeImageToCanvas(file, maxDim = 1600) {
-  const bitmap = await createImageBitmap(file);
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error("ছবিটা পড়া যায়নি (HEIC হলে JPG/PNG দিন)। অন্য একটা ছবি দিয়ে চেষ্টা করুন।");
+  }
   let w = bitmap.width;
   let h = bitmap.height;
   const longest = Math.max(w, h);
@@ -88,6 +125,7 @@ async function decodeImageToCanvas(file, maxDim = 1600) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high"; // closest to cv2.INTER_AREA when shrinking
   ctx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
   return canvas;
@@ -109,26 +147,23 @@ function keepLargestComponent(binaryMask, w, h) {
     queue[tail++] = i;
     labels[i] = currentLabel;
 
+    // 8-connectivity, same as cv2.connectedComponentsWithStats default in app.py
     while (head < tail) {
       const idx = queue[head++];
       const x = idx % w;
       const y = (idx - x) / w;
-
-      if (x > 0 && binaryMask[idx - 1] && labels[idx - 1] === 0) {
-        labels[idx - 1] = currentLabel;
-        queue[tail++] = idx - 1;
-      }
-      if (x + 1 < w && binaryMask[idx + 1] && labels[idx + 1] === 0) {
-        labels[idx + 1] = currentLabel;
-        queue[tail++] = idx + 1;
-      }
-      if (y > 0 && binaryMask[idx - w] && labels[idx - w] === 0) {
-        labels[idx - w] = currentLabel;
-        queue[tail++] = idx - w;
-      }
-      if (y + 1 < h && binaryMask[idx + w] && labels[idx + w] === 0) {
-        labels[idx + w] = currentLabel;
-        queue[tail++] = idx + w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if ((dx === 0 && dy === 0) || nx < 0 || nx >= w) continue;
+          const n = ny * w + nx;
+          if (binaryMask[n] && labels[n] === 0) {
+            labels[n] = currentLabel;
+            queue[tail++] = n;
+          }
+        }
       }
     }
 
@@ -142,6 +177,40 @@ function keepLargestComponent(binaryMask, w, h) {
   if (bestLabel > 0) {
     for (let i = 0; i < total; i++) {
       if (labels[i] === bestLabel) out[i] = 1;
+    }
+  }
+  return out;
+}
+
+// cv2.getStructuringElement(MORPH_ELLIPSE, (3,3)) is a 3x3 cross. OpenCV pads
+// dilation with 0 and erosion with 1 at the borders (its default border value).
+function morphCloseCross(mask, w, h) {
+  const dil = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      dil[i] =
+        mask[i] ||
+        (x > 0 && mask[i - 1]) ||
+        (x < w - 1 && mask[i + 1]) ||
+        (y > 0 && mask[i - w]) ||
+        (y < h - 1 && mask[i + w])
+          ? 1
+          : 0;
+    }
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      out[i] =
+        dil[i] &&
+        (x === 0 || dil[i - 1]) &&
+        (x === w - 1 || dil[i + 1]) &&
+        (y === 0 || dil[i - w]) &&
+        (y === h - 1 || dil[i + w])
+          ? 1
+          : 0;
     }
   }
   return out;
@@ -168,7 +237,7 @@ async function runPoseAndSegmentation(landmarker, canvas) {
   for (let i = 0; i < seg.length; i++) {
     bin[i] = seg[i] > 0.5 ? 1 : 0;
   }
-  const mask = keepLargestComponent(bin, mw, mh);
+  const mask = morphCloseCross(keepLargestComponent(bin, mw, mh), mw, mh);
 
   return { landmarks, mask, seg, w: mw, h: mh, canvas };
 }
@@ -229,13 +298,13 @@ function estimateScaleCmPerPx(landmarks, mask, w, h, heightCm) {
   const ra = lmPt(landmarks, LM.RIGHT_ANKLE, w, h);
 
   const eyeY = (le.y + re.y) / 2;
-  const bandHalf = Math.max(30, Math.round(w * 0.14));
+  const bandHalf = Math.max(30, Math.trunc(w * 0.14)); // int() in app.py truncates
   const x0 = Math.max(0, Math.round(nose.x) - bandHalf);
-  const x1 = Math.min(w - 1, Math.round(nose.x) + bandHalf);
+  const x1 = Math.min(w, Math.round(nose.x) + bandHalf); // exclusive, like mask[:, x0:x1]
   let topY = null;
   for (let y = 0; y < h; y++) {
     const rowOff = y * w;
-    for (let x = x0; x <= x1; x++) {
+    for (let x = x0; x < x1; x++) {
       if (mask[rowOff + x]) {
         topY = y;
         break;
@@ -664,12 +733,14 @@ export async function measureInBrowser(frontFile, sideFile, heightCm, clothingTy
   let sideDepths = {};
   let sideOverlay = null;
   let sideUsed = false;
+  let sideScaleCmPerPx = null;
 
   if (sideFile) {
     const sideCanvas = await decodeImageToCanvas(sideFile);
     const sideRes = await runPoseAndSegmentation(landmarker, sideCanvas);
     if (sideRes) {
       const sScale = estimateScaleCmPerPx(sideRes.landmarks, sideRes.mask, sideRes.w, sideRes.h, heightCm);
+      sideScaleCmPerPx = sScale.cmPerPx;
       const sAnalysis = analyzeSideDepths(sideRes, sScale.cmPerPx);
       sideDepths = sAnalysis.depths;
       sideUsed = Object.keys(sideDepths).length > 0;
@@ -823,6 +894,7 @@ export async function measureInBrowser(frontFile, sideFile, heightCm, clothingTy
     measurements,
     debug_info: {
       scale_factor: Number(fCmPerPx.toFixed(5)),
+      side_scale_factor: sideScaleCmPerPx ? Number(sideScaleCmPerPx.toFixed(5)) : null,
       user_height_cm: Number(heightCm),
       clothing_type: clothingType,
       side_photo_used: sideUsed,
