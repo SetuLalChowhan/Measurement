@@ -106,15 +106,65 @@ export async function initLivePoseModel() {
   return livePromise;
 }
 
-async function decodeImageToCanvas(file, maxDim = 1600) {
-  let bitmap;
+const HEIC_LIB = "https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";
+
+function looksHeic(file) {
+  return /hei[cf]/i.test(file.type || "") || /\.(heic|heif)$/i.test(file.name || "");
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = src;
+    el.onload = resolve;
+    el.onerror = reject;
+    document.head.appendChild(el);
+  });
+}
+
+async function heicToJpeg(file) {
+  if (!window.heic2any) await loadScript(HEIC_LIB);
+  const out = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
+  return Array.isArray(out) ? out[0] : out;
+}
+
+// <img> decoding: most tolerant path on phones, and it applies EXIF rotation.
+function decodeWithImg(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => resolve({ src: img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(url) });
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("img decode failed")); };
+    img.src = url;
+  });
+}
+
+async function decodeAny(blob) {
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    throw new Error("ছবিটা পড়া যায়নি (HEIC হলে JPG/PNG দিন)। অন্য একটা ছবি দিয়ে চেষ্টা করুন।");
+    const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" });
+    return { src: bmp, w: bmp.width, h: bmp.height, done: () => bmp.close() };
+  } catch (e) {
+    console.warn("createImageBitmap failed, trying <img>", e);
   }
-  let w = bitmap.width;
-  let h = bitmap.height;
+  return decodeWithImg(blob);
+}
+
+/** Decodes a phone/gallery photo (JPG, PNG, WebP, HEIC, very large photos) into a canvas. */
+async function decodeImageToCanvas(file, maxDim = 1600, label = "ছবি") {
+  let d = null;
+  if (!looksHeic(file)) {
+    try { d = await decodeAny(file); } catch (e) { console.warn("decode failed", e); }
+  }
+  if (!d) {
+    // HEIC (iPhone / some Samsung settings) or a format the browser can't read directly
+    try { d = await decodeAny(await heicToJpeg(file)); } catch (e) { console.warn("HEIC convert failed", e); }
+  }
+  if (!d || !d.w || !d.h) {
+    throw new Error(`${label}টা পড়া যায়নি। ফোনের ক্যামেরা দিয়ে নতুন করে তুলুন, অথবা JPG/PNG ছবি দিন।`);
+  }
+
+  let w = d.w;
+  let h = d.h;
   const longest = Math.max(w, h);
   if (longest > maxDim) {
     const s = maxDim / longest;
@@ -126,8 +176,8 @@ async function decodeImageToCanvas(file, maxDim = 1600) {
   canvas.height = h;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingQuality = "high"; // closest to cv2.INTER_AREA when shrinking
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
+  ctx.drawImage(d.src, 0, 0, w, h);
+  d.done();
   return canvas;
 }
 
@@ -686,7 +736,7 @@ function renderOverlayDataUrl(canvas, mask, mw, mh, lines, segments = [], maxWid
 export async function measureInBrowser(frontFile, sideFile, heightCm, clothingType = "fitted") {
   const landmarker = await initPoseModel();
 
-  const frontCanvas = await decodeImageToCanvas(frontFile);
+  const frontCanvas = await decodeImageToCanvas(frontFile, 1600, "সামনের ছবি");
   const frontRes = await runPoseAndSegmentation(landmarker, frontCanvas);
   if (!frontRes) {
     throw new Error("ছবিতে কোনো মানুষ পাওয়া যায়নি। ফ্রেমে পরিষ্কারভাবে দাঁড়িয়ে আবার ছবি তুলুন।");
@@ -736,8 +786,14 @@ export async function measureInBrowser(frontFile, sideFile, heightCm, clothingTy
   let sideScaleCmPerPx = null;
 
   if (sideFile) {
-    const sideCanvas = await decodeImageToCanvas(sideFile);
-    const sideRes = await runPoseAndSegmentation(landmarker, sideCanvas);
+    // Same as app.py: an unreadable side photo is not fatal, we fall back to front-only.
+    let sideCanvas = null;
+    try {
+      sideCanvas = await decodeImageToCanvas(sideFile, 1600, "পাশের ছবি");
+    } catch (e) {
+      console.warn(e);
+    }
+    const sideRes = sideCanvas ? await runPoseAndSegmentation(landmarker, sideCanvas) : null;
     if (sideRes) {
       const sScale = estimateScaleCmPerPx(sideRes.landmarks, sideRes.mask, sideRes.w, sideRes.h, heightCm);
       sideScaleCmPerPx = sScale.cmPerPx;
