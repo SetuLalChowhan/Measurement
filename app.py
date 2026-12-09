@@ -14,6 +14,8 @@ from mediapipe.tasks.python import vision as mp_vision
 from PIL import Image, ImageOps
 
 
+import utils.transport
+import utils.session
 app = Flask(__name__)
 
 mp_pose = mp.solutions.pose  # used only for the PoseLandmark index enum
