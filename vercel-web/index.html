@@ -378,7 +378,7 @@
 </div>
 
 <script type="module">
-  import { initPoseModel, measureInBrowser } from "./measure-engine.js";
+  import { initPoseModel, measureInBrowser, onModelProgress } from "./measure-engine.js";
   import { LiveCamera, cameraSupported } from "./camera.js";
 
   const $ = (id) => document.getElementById(id);
@@ -393,6 +393,8 @@
   async function detectEngine() {
     const forced = params.get("engine");
     if (forced === "browser") return "browser";
+    // Static hosting (Vercel) has no Python server: skip the probe, no 404 in the console.
+    if (!API && forced !== "server" && /\.vercel\.app$/i.test(location.hostname)) return "browser";
     try {
       const r = await fetch(API + "/health", { cache: "no-store" });
       const j = r.ok ? await r.json() : null;
@@ -410,6 +412,17 @@
       return;
     }
     $("note").textContent = "সব প্রসেসিং আপনার ফোন/ব্রাউজারেই হয়েছে — কোনো ছবি কোথাও আপলোড হয়নি। মাপগুলো আনুমানিক; ছবির মান, ভঙ্গি আর কাপড়ের কারণে কমবেশি হতে পারে।";
+    onModelProgress((p) => {
+      if (modelReady || p.done || !p.loaded) return;
+      el.textContent = p.total ? `AI ডাউনলোড ${toBn(Math.floor((p.loaded / p.total) * 100))}%` : `AI ডাউনলোড ${mb(p.loaded)} MB`;
+    });
+    loadModel().catch(() => {});
+  })();
+
+  const mb = (b) => toBn((b / 1048576).toFixed(1));
+  async function loadModel() {
+    const el = $("engineStatus");
+    el.textContent = "AI লোড হচ্ছে…"; el.className = "status";
     try {
       await initPoseModel();
       modelReady = true;
@@ -417,8 +430,9 @@
     } catch (e) {
       console.error(e);
       el.textContent = "● AI লোড হয়নি"; el.className = "status off";
+      throw e;
     }
-  })();
+  }
 
   // ---------------- steps ----------------
   let step = 1;
@@ -597,11 +611,27 @@
     localStorage.setItem("bm_height", $("heightInput").value);
     $("results").hidden = true;
     $("nextBtn").disabled = true; $("backBtn").disabled = true;
-    showMsg(modelReady ? "AI মাপ হিসাব করছে… কয়েক সেকেন্ড লাগবে।" : "প্রথমবার AI মডেল ডাউনলোড হচ্ছে… একটু অপেক্ষা করুন।", "info", true);
+    let stopProgress = () => {};
+    if (engine === "server") {
+      showMsg("ছবি সার্ভারে পাঠানো হচ্ছে, AI মাপ হিসাব করছে…", "info", true);
+    } else if (!modelReady) {
+      showMsg("প্রথমবার AI মডেল ডাউনলোড হচ্ছে (প্রায় ৩০ MB, শুধু একবারই লাগবে)…", "info", true);
+      stopProgress = onModelProgress((p) => {
+        if (p.done || !p.loaded) return;
+        const pct = p.total ? ` — ${toBn(Math.floor((p.loaded / p.total) * 100))}%` : "";
+        showMsg(`প্রথমবার AI মডেল ডাউনলোড হচ্ছে… ${mb(p.loaded)}${p.total ? " / " + mb(p.total) : ""} MB${pct}<br><small>শুধু প্রথমবার লাগবে, পরের বার সাথে সাথে চলবে।</small>`, "info", true);
+      });
+    }
+    const stageMsg = {
+      front: "সামনের ছবি মাপা হচ্ছে… (ফোনে ৫–১৫ সেকেন্ড লাগতে পারে)",
+      side: "পাশের ছবি থেকে শরীরের পুরুত্ব মাপা হচ্ছে…",
+    };
     try {
+      if (engine !== "server" && !modelReady) await loadModel();
+      stopProgress();
       const data = engine === "server"
         ? await measureOnServer(h, cloth)
-        : await measureInBrowser(files.front, files.side, h, cloth);
+        : await measureInBrowser(files.front, files.side, h, cloth, (st) => showMsg(stageMsg[st] || "AI মাপ হিসাব করছে…", "info", true));
       if (!data.measurements || !Object.keys(data.measurements).length) throw new Error("ছবি থেকে কোনো মাপ পাওয়া যায়নি। পুরো শরীর দেখা যায় এমন আরেকটা ছবি দিন।");
       $("msg").className = "msg";
       lastData = data; tape = {};
@@ -609,9 +639,13 @@
       $("results").hidden = false;
     } catch (e) {
       console.error(e);
-      showMsg(`${e?.message || "ছবি প্রসেস করা যায়নি।"}<br><br><button class="btn small" type="button" id="retryPhotos">← ছবি বদলান</button>`, "error");
+      showMsg(`${esc(e?.message || "ছবি প্রসেস করা যায়নি।")}<br><br>
+        <button class="btn small" type="button" id="retryRun">↻ আবার চেষ্টা করুন</button>
+        <button class="btn small" type="button" id="retryPhotos">← ছবি বদলান</button>`, "error");
+      $("retryRun").addEventListener("click", () => runMeasure());
       $("retryPhotos").addEventListener("click", () => goTo(2));
     } finally {
+      stopProgress();
       $("nextBtn").disabled = false; $("backBtn").disabled = false;
     }
   }

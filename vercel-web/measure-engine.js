@@ -64,14 +64,85 @@ function loadVision() {
   return visionPromise;
 }
 
+const MODEL_CACHE = "bm-models-v1";
+const STALL_MS = 45000; // give up if no bytes arrive for this long
+const progressListeners = new Set();
+let lastProgress = { loaded: 0, total: 0, cached: false, done: false };
+
+/** Subscribe to model download progress: cb({loaded, total, cached, done}). Returns unsubscribe. */
+export function onModelProgress(cb) {
+  progressListeners.add(cb);
+  cb(lastProgress);
+  return () => progressListeners.delete(cb);
+}
+function emitProgress(p) {
+  lastProgress = p;
+  progressListeners.forEach((cb) => { try { cb(p); } catch { /* ignore */ } });
+}
+
+/** Downloads the ~30 MB model with progress, and keeps it in the browser cache for next visits. */
+async function downloadModel(url) {
+  let cache = null;
+  try {
+    cache = await caches.open(MODEL_CACHE);
+    const hit = await cache.match(url);
+    if (hit) {
+      const buf = new Uint8Array(await hit.arrayBuffer());
+      emitProgress({ loaded: buf.length, total: buf.length, cached: true, done: true });
+      return buf;
+    }
+  } catch { cache = null; /* Cache API unavailable (private mode etc.) */ }
+
+  const ctrl = new AbortController();
+  let stallTimer = setTimeout(() => ctrl.abort(), STALL_MS);
+  const bump = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => ctrl.abort(), STALL_MS); };
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`model HTTP ${res.status}`);
+    const total = Number(res.headers.get("content-length")) || 0;
+    let buf;
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.length;
+        bump();
+        emitProgress({ loaded, total, cached: false, done: false });
+      }
+      buf = new Uint8Array(loaded);
+      let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.length; }
+    } else {
+      buf = new Uint8Array(await res.arrayBuffer());
+    }
+    emitProgress({ loaded: buf.length, total: buf.length, cached: false, done: true });
+    if (cache) {
+      cache.put(url, new Response(buf, { headers: { "Content-Type": "application/octet-stream" } })).catch(() => {});
+    }
+    return buf;
+  } catch (e) {
+    throw new Error(
+      e && e.name === "AbortError"
+        ? "AI মডেল ডাউনলোড আটকে গেছে। ইন্টারনেট কানেকশন দেখে আবার চেষ্টা করুন।"
+        : "AI মডেল ডাউনলোড হয়নি। ইন্টারনেট কানেকশন দেখে আবার চেষ্টা করুন।"
+    );
+  } finally {
+    clearTimeout(stallTimer);
+  }
+}
+
 export async function initPoseModel() {
   if (landmarkerPromise) return landmarkerPromise;
   landmarkerPromise = (async () => {
-    const { PoseLandmarker, fileset } = await loadVision();
+    const [{ PoseLandmarker, fileset }, modelBuffer] = await Promise.all([loadVision(), downloadModel(POSE_MODEL_URL)]);
     // CPU delegate on purpose: the Python server also runs this model on CPU (XNNPACK).
     // The GPU path rounds differently and changed results by several cm.
     return PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+      baseOptions: { modelAssetBuffer: modelBuffer, delegate: "CPU" },
       runningMode: "IMAGE",
       numPoses: 1,
       minPoseDetectionConfidence: 0.5,
@@ -733,8 +804,12 @@ function renderOverlayDataUrl(canvas, mask, mw, mh, lines, segments = [], maxWid
   return out.toDataURL("image/jpeg", 0.82);
 }
 
-export async function measureInBrowser(frontFile, sideFile, heightCm, clothingType = "fitted") {
+const nextPaint = () => new Promise((r) => setTimeout(r, 40));
+
+export async function measureInBrowser(frontFile, sideFile, heightCm, clothingType = "fitted", onStage = () => {}) {
   const landmarker = await initPoseModel();
+  onStage("front");
+  await nextPaint();
 
   const frontCanvas = await decodeImageToCanvas(frontFile, 1600, "সামনের ছবি");
   const frontRes = await runPoseAndSegmentation(landmarker, frontCanvas);
@@ -786,6 +861,8 @@ export async function measureInBrowser(frontFile, sideFile, heightCm, clothingTy
   let sideScaleCmPerPx = null;
 
   if (sideFile) {
+    onStage("side");
+    await nextPaint();
     // Same as app.py: an unreadable side photo is not fatal, we fall back to front-only.
     let sideCanvas = null;
     try {
